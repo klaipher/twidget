@@ -98,6 +98,45 @@ Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [
   `has_viewport_units` has no caller now. tests/core_tests.cpp and tests/apple_tests.cpp were not run.
 - Not run: any build, link or test; syntax checks only.
 
+### litehtml merged with upstream Telegram-iOS 13.5 (base: Telegram-iOS 13.2's copy)
+- What: Telegram-iOS 13.5's litehtml and Apple-layer edits (VENDOR.md edits 92 to 129, 200 to 208, and 63 widened)
+  merged three-way into `litehtml/` and `apple/Sources/LiteHTML/{LHContainer.h,LHContainer.mm,LHHostSupport.h}`: OURS
+  this fork, BASE Telegram-iOS 13.2's `third-party/twidget/LiteHTML` (the base of the 13.2 merge above), THEIRS 13.5's.
+  `git merge-file --diff-algorithm=histogram` (myers left 10 false conflicts in `document.cpp`, histogram 1); the rest
+  resolved by hand. Brought in: render-tree keeping for patches (edits 92 to 127: links and unlinks of single children,
+  table rows and flex items, `::before`/`::after` kept or relinked, `read_kept_items`, `check_var_readers`), ASan poison
+  of destroyed render items (128), the declaration cache's byte budget and uncached animation samples (129), the layout
+  budget (202), list markers out of range as decimal (201), SVG path data ending at its first error (204), bolder/lighter
+  on the root (205), the background tile-row cap (206), `LHHostContainer::purgeSharedCaches` (207) and the SVG raster
+  clipped to the tile with at most 16 open transparency layers (208).
+- Kept this fork's where both had one:
+  - Edit 200 (a repeating gradient that cannot be drawn is its average colour): the fork's `repeat_color_points` guard
+    (4,096 points, average over the stops as placed) stays; 13.5's second check and its `average_color` are not taken.
+    13.5's test (`fork_test.cpp`, edit 200) passes on it.
+  - Edit 203 (a value past 16,384 tokens after `var()` substitution is invalid): the fork's `var_budget`
+    (`max_var_substitution_tokens` 16,384) stays, and so does its guaranteed-invalid value for a custom property whose
+    `var()` does not resolve. 13.5's `substituted_tokens` count is not taken.
+  - Edit 121 (what the session removed is not restyled): 13.5's filter is taken and the fork's earlier one (edit 21's
+    fix, before `restyling` is computed) stays, so the replay decision does not count removed elements.
+- Adapted:
+  - Edit 202 and `core/`'s layout budget shared `m_layout_budget` and `set_layout_budget`: one counter now.
+    `charge_layout()` counts each fresh box (`layouts_fresh()`, `layout_spent()`); past the budget it sets
+    `layout_over_budget()` and `layout_exhausted()`. `layout_exhausted()` stays set (the core renderer's stop), and a
+    later `render()` of an exhausted document lays out nothing and reports `layout_over_budget()` again; `spend_layout()`
+    is gone. iOS WidgetRuntime stops the widget at the first over-budget layout, so it sees no difference.
+  - `paint_only_property` is 13.5's wider set (background longhands, `accent-color`, the corners) for the external DOM's
+    restyle; the macOS template path (`style_change_is_paint_only`) keeps the previous set as
+    `template_paint_only_property`.
+  - 13.5's `text_property` also lists `font-variant-numeric` and `font-feature-settings`: this fork's `font` shorthand
+    resets `font-variant-numeric`, and both reach only the font. Without them a `font` change by a class replaced the
+    render tree (13.5's `external_test.cpp` "font:italic bold 18px serif", 18 checks).
+  - The declaration cache: 13.5's byte budget and `cache` flag, plus this fork's rule that a declaration holding a
+    viewport unit is not cached.
+- Checked: CMake build and `ctest` 8/8 on macOS; Telegram-iOS 13.5's eight `third-party/twidget/tests` host programs
+  (smoke, fork, external, scheme, profile hooks, CSS nesting, CSS lists, pseudo nesting) built against this branch's
+  `litehtml/` with the iOS BUILD's flags: all pass; `apple/Sources/LiteHTML/*.mm` syntax-checked for macOS and iOS. Not
+  run: the iOS app's WidgetRuntime tests, the Mac app, Android.
+
 ### Collapsed table borders are a host choice
 - What: `document_container::paint_collapsed_borders_over_cells()` (default false = upstream: cells paint their own
   borders). `apple/` LHContainer and `core/` return true and get the fork's CSS 2.1 §17.6.2.1 resolution with the

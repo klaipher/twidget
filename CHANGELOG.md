@@ -4,6 +4,8 @@ Branch `nanogram`. Base: Telegram's 4769d72. Newest first.
 
 ## Unreleased
 
+- **litehtml merged with upstream Telegram-iOS 13.5** (base: 13.2's copy; NANOGRAM-CHANGES.md has the decisions): render-tree keeping for patches (edits 92 to 127), ASan poison of destroyed render items, a byte budget for the declaration cache, a per-layout box budget (one counter with `core/`'s), out-of-range list markers as decimal, the background tile-row cap, `purgeSharedCaches`, SVG rasters clipped to the tile. The fork's repeating-gradient and `var()` token guards stay. Telegram-iOS 13.5's eight litehtml host test programs pass on this branch; ctest 8/8.
+
 - **Telegram's hostile-markup fixes merged** (Telegram twidget 3e25003 and 7249ce7; they were on `main` but not on this branch, so the iOS widget tests crashed or hung on widget-sandbox's newer attack pages): `font-weight: bolder`/`lighter` on the root is relative to 400 instead of reading a null parent (a crash; `attacks/render-root-font-weight-bolder.html`); SVG path data after a closepath that is no command, or not starting with a moveto, ends the path (it looped forever and ran out of memory; `attacks/render-svg-path-closepath.html`); core's CPU filter pass caps an infinite blur radius, draws no blur for NaN and clamps shadow offsets. The `<use>` fan-out cap upstream added (10,000 uses per pass) conflicted with the fork's own `<use>` (edit 38: 8 levels, 8,192 elements per paint, already bounded) and was not taken; the fork's stays. ctest 8/8.
 
 - **Fixes for the iOS widget tests after the 13.2 merge** (iOS WidgetRuntime's first run against this fork; regression test `tests/litehtml_tests.cpp`, ctest `twidget_litehtml`):

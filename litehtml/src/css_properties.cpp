@@ -663,7 +663,8 @@ void litehtml::css_properties::compute_font(const html_tag* el, const document::
             break;
         case font_weight_bolder:
             {
-                // The root has no parent: relative to the initial weight, as browsers take it.
+                // Telegram (VENDOR.md edit 205): the root has no parent; relative to the initial weight, as browsers
+                // take it (CSS Fonts 4).
                 const int inherited = el->parent() ? static_cast<int>(el->parent()->css().m_font_weight.val()) : 400;
                 if(inherited < 400)
                 {
