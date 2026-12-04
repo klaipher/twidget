@@ -374,16 +374,21 @@ namespace litehtml
 
     // Telegram (609a946): one budget of selector steps for an operation that matches outside a stylesheet pass (a pointer
     // move's walk, a media refresh, an in-place restyle): the passes inside it go on counting from what it spent.
-    selector_budget::selector_budget()
+    selector_budget::selector_budget() :
+        m_active(g_step_session == nullptr)
     {
-        if(g_budget_depth++ == 0 && g_apply_depth == 0)
+        if(m_active && g_budget_depth++ == 0 && g_apply_depth == 0)
         {
             g_selector_steps = 0;
             g_selector_limit = kSelectorStepBudget;
         }
     }
 
-    selector_budget::~selector_budget() { g_budget_depth--; }
+    selector_budget::~selector_budget()
+    {
+        if(m_active)
+            g_budget_depth--;
+    }
     void litehtml::html_tag::apply_stylesheet(const litehtml::css& stylesheet)
     {
         const auto doc = get_document(); // Telegram (VENDOR.md edit 21)

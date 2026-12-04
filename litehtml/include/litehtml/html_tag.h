@@ -17,13 +17,18 @@ namespace litehtml
     // space makes it a name no DOM attribute can have, so only the host sets it.
     constexpr const char* animated_style_attribute = "animated style";
 
-    // Everything matched while one of these lives shares a single budget of selector steps.
+    // Everything matched while one of these lives shares a single budget of selector steps (Telegram 609a946). While a
+    // selector step session is open on the thread (VENDOR.md edit 18, set_selector_step_session) it does nothing: the
+    // session is already one budget for all its document matches.
     struct selector_budget
     {
         selector_budget();
         ~selector_budget();
         selector_budget(const selector_budget&)            = delete;
         selector_budget& operator=(const selector_budget&) = delete;
+
+      private:
+        bool m_active = false;
     };
 
     class html_tag : public element
