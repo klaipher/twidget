@@ -1,8 +1,34 @@
 # twidget (Nanogram fork) changelog
 
-Branch `nanogram`. Base: Telegram's 4769d72. Newest first.
+Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains the Android line 4769d72). Newest first.
 
 ## Unreleased
+
+- **Telegram's twidget 4e91abb merged** (telegram-macos 13.3.0's pin; merge commit f24c32f on branch
+  `merge/telegram-macos-133`; NANOGRAM-CHANGES.md has every decision):
+  - Came in: the html5ever HTML parser for the Mac (`litehtml/html5`, Rust, built into `LiteHTMLParser.xcframework` by
+    `litehtml/html5/build-xcframework.sh`; Package.swift uses it unless `TWIDGET_HTML_PARSER=gumbo`), the Rust port
+    (`rust/`), the core's wire/remote/renderer ends and batched text widths (`core/src/text_widths.cpp` is now part of
+    TwidgetCore), about 60 litehtml hardening commits (length clamp at 2^25 px, generated-content budget, per-element
+    `var()` budget, selector budgets, 64-bit `:nth-*`, counters counted once, generated content no sibling, grid
+    track and table cell caps, C-locale numbers, selector places in keys), the macOS image decode hardening and icon
+    PNG data URLs, and Telegram's own Swift renderer (taken whole: it holds the originals of what this fork had ported).
+  - Kept the fork's: gumbo and its limits for iOS and Android (Telegram's two new parser stops are gumbo options, on
+    for litehtml's documents, off for iOS's parser), `calc_node`, CSS nesting 64, the `<use>` budget of edit 38, the
+    declaration cache of edit 129, the list caps of edit 15, the iOS image policy, the external DOM's 256 levels, the
+    layout budget (`set_layout_budget`, `layouts_fresh`, `layout_over_budget`) and the core renderer's stop
+    (`layout_exhausted`).
+  - Host choices: `document_container::build_depth_limit()` (256; TwidgetCore and the macOS LHContainer: 128) and
+    `matching_selectors_limit()` (none; TwidgetCore and the macOS LHContainer: 256).
+  - Fixes after the merge: `<use>` instances no longer charge white-space text (d1bd6d6); a word-spaced run's paint units
+    are measured before layout (9f0b832); `selector_budget` yields to an open step session (c1545fd); the fork's
+    `prefers-color-scheme` reads both scheme fields again (3e2a777); a transform or shadow length past the clamp is unset
+    (117e97a); depth and matching-selector limits are host choices (6bf0c58).
+  - Checked on the macOS host: ctest 13/18 (the 5 failures are explained in NANOGRAM-CHANGES.md: 3 fail on 4e91abb
+    itself here, 1 is Telegram's new cast lint on 31 pre-existing fork sites, 1 is twidget_core with 11 of its checks
+    against the fork's stricter caps or pre-existing behaviour); the iOS repo's eight litehtml host tests (7 pass,
+    external_test 6 checks of edit 118's renumbering expectations) and its gumbo tests (pass); `cargo test` in
+    `litehtml/html5` (pass). No app build.
 
 - **litehtml merged with upstream Telegram-iOS 13.5** (base: 13.2's copy; NANOGRAM-CHANGES.md has the decisions): render-tree keeping for patches (edits 92 to 127), ASan poison of destroyed render items, a byte budget for the declaration cache, a per-layout box budget (one counter with `core/`'s), out-of-range list markers as decimal, the background tile-row cap, `purgeSharedCaches`, SVG rasters clipped to the tile. The fork's repeating-gradient and `var()` token guards stay. Telegram-iOS 13.5's eight litehtml host test programs pass on this branch; ctest 8/8.
 

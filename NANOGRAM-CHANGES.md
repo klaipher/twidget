@@ -1,9 +1,13 @@
 # How this twidget differs from Telegram's
 
-Upstream: https://github.com/TelegramMessenger/twidget. Base: 4769d72 (the Android line, on the reorganised layout).
-Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
+Upstream: https://github.com/TelegramMessenger/twidget. Base: 4e91abb (telegram-macos 13.3's pin: the macOS
+html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d72, the macOS branch cc044e7 and
+7249ce7). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
 ### Swift renderer (from the macOS app's branch)
+- Since the merge of Telegram's 4e91abb this is Telegram's own code: the Swift renderer and its tests equal 4e91abb's
+  (Telegram's originals of the commits this fork had ported, now with profile surfaces and agent control). What follows
+  is kept for the record.
 - What: text selection hosts can switch on, content safe areas, paint limits of widget-sandbox v0.6.0 (at most 16
   heavy boxes, 2 backdrop filters; `prefers-color-scheme` follows the chat theme in litehtml too), percentage image
   heights against an indefinite container, exact curve extrema for `transform-box: fill-box`. Tests: V030LayoutTests,
@@ -18,7 +22,12 @@ Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [
 - What: the bundled gumbo parses in linear time and bounded memory: limits for tree depth, attributes, nodes,
   formatting elements, total attributes and bytes; tree freed without recursion; two tokenizer and tag-name fixes.
 - Where: `litehtml/src/gumbo/`, `litehtml/gumbo-include/`.
-- Upstream: no.
+- Upstream: no. Telegram's 6f41081 (stop at 400 open elements, and once clones pass the input's length plus 1 MiB,
+  setting `GumboOutput::truncated`) is carried as two options, `max_open_elements` and `max_cloned_bytes_over_input`,
+  off in `kGumboDefaultOptions` (iOS WidgetRuntime's parser and the iOS repo's GumboForkTests keep this fork's
+  `max_tree_depth` 512, which ignores deeper start tags instead of stopping) and on for litehtml's own documents
+  (`document_gumbo_options` in document.cpp: 400 and 1 MiB). gumbo stays the parser of iOS and Android and of the Mac
+  with `TWIDGET_HTML_PARSER=gumbo`; the Mac's default is Telegram's html5ever (below).
 
 ### The iOS app's litehtml and Apple-layer edits (VENDOR.md edits 1 to 91)
 - What: the Nanogram iOS app kept a litehtml fork whose 91 numbered edits (third-party/twidget/VENDOR.md there, base
@@ -145,8 +154,66 @@ Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [
 - Also: an unresolved `var()` unsets its declaration (upstream edit 57 again), and `dir=auto` yields to a declared
   `direction` (iOS WidgetRuntime declares the direction it resolves from its DOM).
 
+### Merged with Telegram's 4e91abb (telegram-macos 13.3)
+- What: Telegram's twidget 4e91abb (merge base 7249ce7, 298 commits) merged with a merge commit (f24c32f): the html5ever
+  parser for the Mac (`litehtml/html5`, a Rust core without unsafe code and its vendored html5ever and markup5ever;
+  `LiteHTMLParser.xcframework` built by `litehtml/html5/build-xcframework.sh`, not committed; `html5/compat/gumbo_html5.cpp`
+  implements the gumbo calls litehtml makes), the Rust port and helper (`rust/`, not used by our apps), the core's wire,
+  remote and renderer ends (`core/src/wire`, `remote`, `platform_end`, `renderer_end`, `text_widths`), about 60
+  litehtml hardening commits by Telegram, the macOS Apple-layer decode hardening, and the macOS Swift renderer's own
+  versions of the commits this fork had ported.
+- Taken as Telegram has it: the Swift renderer and its tests; the macOS raster decode policy (magic bytes, 1024 px a
+  side, a twidget icon PNG at 2x) and the sanitizer's raster-only data: image types on macOS; `LHIconPNGDataURL`;
+  Package.swift (html5ever by default, `TWIDGET_HTML_PARSER=gumbo` for gumbo; hardened C/C++ flags); CMakeLists (new
+  libraries and tests; `-ffp-contract=off`); the length clamp at 2^25 px (b13025c) for layout; the per-element `var()`
+  token budget (1609ba3, on the fork's splice charges); the generated-content byte budget and eight generations a pass
+  (a4d947b, 8ae9e40, beside the fork's caps); generated content is no sibling for the structural pseudo-classes and the
+  + and ~ combinators (7661f1b; it replaces edit 120's rule that counted a ::before from its sheet's pass on); counters
+  incremented once an element and looked up in place (4383064); selector places instead of addresses in paint and
+  style-sharing keys (d50fee0; author sheets are sheet 1, and a selector `replace_selectors` swaps in takes the place of
+  the one it replaces); one selector budget for operations outside a pass (609a946; a no-op while an edit-18 session is
+  open); siblings charged to it (866f097); `:nth-*` in 64 bits; `:empty` rebuilds in the macOS template path (through
+  the fork's scope bit 8); the style-sheet cache bound and case-insensitive `@media` (462bfff, 1823486); C-locale numbers
+  (80b75c5, `c_locale.h`); the 1,000-track grid lists (88b4b0b); the table's padded-cell budget (7eb9cec); SVG arcs
+  with non-finite angles (cce7caa); the `<use>` inheritance walk that leaves each host once (3abfc88, on the fork's
+  `use_instances()`); deferred text widths (d533840, with the fork's word-spacing added on top).
+- Kept this fork's where both had one: calc() is the fork's `calc_node` (Telegram's `calc_expression` rework and its
+  128-node cap are not taken; the fork folds terms and caps a tree at 64 nodes, so `calc(10% + 1px x 200)` is a length
+  here); CSS component nesting 64 (Telegram 128); the `<use>` budget of edit 38 (8,192 elements a document; Telegram's
+  unit budget of 6f02c97 is not taken, but its rule that text inside an instance is not charged is); gradient look-ups
+  by the document's id map; the declaration cache of edit 129 (Telegram's 512-byte key cap is not taken);
+  text-overflow (Telegram's `apply_ellipsis` changes do not apply: the fork has upstream Telegram-iOS's ellipsis);
+  object-position in `el_image::fitted`; the iOS image policy on iOS (4096 px, 16 Mpx, `maxPixelBytes`).
+- Host choices (new `document_container` hooks, defaults are the fork's): `build_depth_limit()` (256; TwidgetCore and
+  the macOS LHContainer answer Telegram's 128, `document::max_build_depth`, 7b0e021) and `matching_selectors_limit()`
+  (0, none; TwidgetCore and the macOS LHContainer answer Telegram's 256, d47e5ad). iOS WidgetRuntime keeps 256 levels
+  (`max_external_depth`) and no cap, which its tests rely on.
+- Adapted: a transform or box-shadow length that reaches the 2^25 px clamp is unset like a non-finite one, and a transform
+  whose origin or translation reaches it is drawn untransformed (`length_in_range`); `prefers-color-scheme` stays the
+  fork's (Telegram's duplicate read only `dark_color_scheme`); a canvas asks the container for its size when its source is
+  `tw-canvas:` (Telegram's rule) or when it has neither attribute but a source (iOS's `twcanvas:`); a word-spaced run's
+  paint units are batched from the run's word-spacing (the fork's fonts carry none).
+- Checked (2026-12-04, macOS host, no app build): CMake + ninja, `ctest` 13/18 (twidget_litehtml, css_keywords,
+  paint_policy, local_paint_key, alpha_bounds, paint_exclusion_cache, paint_exclusion_rules, remote, ends, parity_core,
+  parity_bench, apple, litehtml_core_foundation pass). Failing: twidget_wire, twidget_parity_corpus and
+  twidget_parity_corpus_stub fail on Telegram's 4e91abb itself with the same widget-sandbox (a779a51; the recordings
+  were made with widget-sandbox v0.6.5-42-g0170015, and wire's nothrow-new calibration); twidget_unchecked_casts
+  (Telegram's new lint) flags 31 unchecked downcasts in the fork's iOS patch code (document.cpp 8,
+  telegram_external.cpp 23), which predate the merge; twidget_core passes all but 11 of Telegram's checks: 8 by this
+  fork's stricter caps (edit 15: 8 background layers, 32 colour stops, so the long-list gradient and 40-layer tiling
+  checks cannot hold; calc_node folding) and 3 that a23d978 fails the same way (the 10,000 text-piece cap of edit 10
+  cuts a `<style>` of 15,800 words and generated content of 20 `attr()`s, and an element whose class flips keeps ~1,000
+  more text pieces a flip in the macOS/core template path until the cap). The iOS repo's eight litehtml host tests built
+  with its BUILD flags: seven pass; external_test fails 6 checks of testACountedPrintWaitsForTheRun (edit 118), which
+  expected the later counted items to be made again: with 4383064 a re-matched element no longer counts twice, so they
+  keep their numbers and items (each case still equals a fresh build). The iOS repo's GumboForkTests and html5lib tests
+  pass (1,747 cases, 31 expected failures). `cargo test` in `litehtml/html5`: 27 tests pass. Apple layer syntax-checked
+  for macOS and iOS.
+
 ### Build and test steps still owed
 - iOS: the combined iOS build, the 10 twidget/gumbo cc_tests, TwidgetRenderingTests, FidelityRenderTests, WidgetRuntime tests.
 - macOS: the Mac app build; apple/Tests (V030LayoutTests, CanvasSizingTests, WidgetSafeAreaTests, WidgetPaintPolicyTests).
 - Android: `ng check` with the widget corpus; `core/` tests; the CMake globs now compile `telegram_external.cpp` and
-  `telegram_master_css.cpp` on every platform.
+  `telegram_master_css.cpp` on every platform. After 4e91abb: `core/src/text_widths.cpp` must join the core sources.
+- macOS after 4e91abb: `core-xprojects/litehtml-parser/build.sh` builds `LiteHTMLParser.xcframework` (Rust) now that
+  Package.swift names it; the Mac app's widget tests with html5ever.
