@@ -1420,6 +1420,9 @@ public:
         return fonts_.count(font) ? std::make_shared<TextBreaker>(*this, text, font) : nullptr;
     }
     bool measures_text_later() const override { return true; }
+    // Telegram's limits for a document built from markup (7b0e021, d47e5ad); the fork's defaults are iOS's.
+    int build_depth_limit() const override { return litehtml::document::max_build_depth; }
+    size_t matching_selectors_limit() const override { return 256; }
 #endif
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr h) override {
         auto it = fonts_.find(h);

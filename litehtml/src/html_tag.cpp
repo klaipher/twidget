@@ -693,8 +693,10 @@ namespace litehtml
 
     void litehtml::html_tag::apply_selector(const css_selector::ptr& sel)
     {
-        const size_t max_used_styles = 256;
-        if(m_used_styles.size() >= max_used_styles)
+        // Telegram (d47e5ad): an element keeps a bounded number of matching selectors, where the host asks for it.
+        const auto   doc_for_limit   = get_document();
+        const size_t max_used_styles = doc_for_limit ? doc_for_limit->container()->matching_selectors_limit() : 0;
+        if(max_used_styles != 0 && m_used_styles.size() >= max_used_styles)
         {
             return;
         }

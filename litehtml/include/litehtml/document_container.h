@@ -66,6 +66,14 @@ namespace litehtml
         virtual bool reorder_bidi_by_first_strong_character() const { return false; }
         // el_text may owe its width until it is read, so that a container measures many at once.
         virtual bool               measures_text_later() const { return false; }
+        // Nanogram fork: the levels of elements a document built from markup keeps, <html> the first. Telegram's hosts,
+        // whose threads have smaller stacks (TwidgetCore, the macOS LHContainer), answer document::max_build_depth (128,
+        // Telegram 7b0e021); the default is the fork's 256, which iOS's external DOM builds to as well
+        // (document::max_external_depth) and its tests compare parsed documents with.
+        virtual int                build_depth_limit() const { return 256; }
+        // Nanogram fork: the matching selectors an element keeps, the rest ignored (Telegram d47e5ad); 0 for no limit, the
+        // default, as iOS WidgetRuntime matches within its selector step sessions. TwidgetCore and LHContainer answer 256.
+        virtual size_t             matching_selectors_limit() const { return 0; }
         virtual void               draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont,
                                              litehtml::web_color color, const litehtml::position& pos)              = 0;
         // Nanogram fork: word-spacing on every word separator (U+0020 and U+00A0, CSS Text 3 §8.1), preserved spaces

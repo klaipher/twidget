@@ -4976,7 +4976,7 @@ namespace litehtml
             return fail();
         int total = 0, deepest = 0;
         count_elements(output->document, 0, total, deepest);
-        if(total > max_build_elements || deepest >= max_build_depth)
+        if(total > max_build_elements || deepest >= m_container->build_depth_limit())
             return fail();
 
         auto holes_of = [&](const GumboNode* node) -> const std::vector<size_t>* {
@@ -6105,9 +6105,10 @@ namespace litehtml
                     }
                     if(!name.empty())
                     {
-                        if(m_build_depth >= max_build_depth || m_build_elements >= max_build_elements)
+                        const int depth_limit = m_container->build_depth_limit(); // max_build_depth for Telegram's hosts
+                        if(m_build_depth >= depth_limit || m_build_elements >= max_build_elements)
                         {
-                            m_container->sanitizer_limit(m_build_depth >= max_build_depth ? "depth" : "elements");
+                            m_container->sanitizer_limit(m_build_depth >= depth_limit ? "depth" : "elements");
                             m_build_limited = true;
                             break;
                         }

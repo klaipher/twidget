@@ -195,6 +195,12 @@ class LHContainer : public litehtml::document_container
     // Nanogram fork: no bidi_levels here, so right to left words are ordered by the simplified first-strong-character
     // reordering, as before the 13.2 merge (litehtml's default keeps the logical order).
     bool reorder_bidi_by_first_strong_character() const override { return true; }
+#if TARGET_OS_OSX
+    // Telegram's limits for a document built from markup on the Mac (7b0e021: 128 levels for the stacks of its threads;
+    // d47e5ad: 256 matching selectors an element). iOS keeps the fork's defaults, which WidgetRuntime's tests share.
+    int    build_depth_limit() const override { return litehtml::document::max_build_depth; }
+    size_t matching_selectors_limit() const override { return 256; }
+#endif
     void suspend_clips() override;
     void resume_clips() override;
     void end_group(litehtml::uint_ptr hdc) override;
