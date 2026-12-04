@@ -1418,7 +1418,9 @@ namespace litehtml
                     {
                         continue;
                     }
-                    if(!m_use_stack.empty() && --m_use_elements < 0)
+                    // Text draws nothing here: the white space between a target's elements is not charged (Telegram 6f02c97's
+                    // rule; litehtml makes a piece of every white-space character, so an indented icon cost ten times its shapes).
+                    if(!m_use_stack.empty() && !child->is_text() && --m_use_elements < 0)
                     {
                         return;
                     }
