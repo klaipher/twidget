@@ -93,6 +93,13 @@ namespace litehtml
         return std::isnan(px) ? 0.f : std::min(std::max(px, -33554432.f), 33554432.f);
     }
 
+    // Whether a length in px is short of clamp_length's limit: one that reached it was non-finite or out of range before
+    // the clamp. Transforms and box shadows treat it as non-finite and are unset (the fork's rule, Telegram-iOS's).
+    inline bool length_in_range(float px)
+    {
+        return std::isfinite(px) && std::abs(px) < 33554432.f;
+    }
+
     inline css_length::css_length(float val, css_units units) :
         m_value(val),
         m_units(units)

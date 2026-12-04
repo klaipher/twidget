@@ -809,6 +809,16 @@ void litehtml::css_properties::compute_opacity(const html_tag* el)
     m_opacity = el->get_property<float>(_opacity_, false, 1.f, offset(m_opacity));
 }
 
+namespace
+{
+    // A converted length short of clamp_length's limit; a percentage is resolved only when drawn (group_transform), so
+    // it need only be finite here.
+    bool converted_in_range(const litehtml::css_length& length)
+    {
+        return length.units() == litehtml::css_units_percentage ? std::isfinite(length.val()) : litehtml::length_in_range(length.val());
+    }
+} // namespace
+
 void litehtml::css_properties::compute_transform(const html_tag* el, const std::shared_ptr<document>& doc)
 {
     m_transform.clear();
@@ -821,10 +831,11 @@ void litehtml::css_properties::compute_transform(const html_tag* el, const std::
                 doc->cvt_units(fn.x, m_font_metrics, 0_px);
                 doc->cvt_units(fn.y, m_font_metrics, 0_px);
             }
-            // Telegram: as for box-shadow, a length that converts to a non-finite one leaves the transform unset.
+            // Telegram: as for box-shadow, a length that converts to a non-finite one (now: one clamp_length cut) leaves the
+            // transform unset.
             bool finite = true;
             for(const auto& fn : m_transform)
-                finite = finite && std::isfinite(fn.x.val()) && std::isfinite(fn.y.val());
+                finite = finite && converted_in_range(fn.x) && converted_in_range(fn.y);
             if(!finite)
                 m_transform.clear();
         }
@@ -842,7 +853,7 @@ void litehtml::css_properties::compute_transform(const html_tag* el, const std::
                 continue;
             doc->cvt_units(fn.x, m_font_metrics, 0_px);
             doc->cvt_units(fn.y, m_font_metrics, 0_px);
-            if(std::isfinite(fn.x.val()) && std::isfinite(fn.y.val()))
+            if(converted_in_range(fn.x) && converted_in_range(fn.y))
                 individual.push_back(fn);
         }
         m_transform.insert(m_transform.begin(), individual.begin(), individual.end());
@@ -1120,8 +1131,8 @@ void litehtml::css_properties::compute_effects(const html_tag* el, const documen
             // Telegram: a finite length that converts to a non-finite one (1e38em) leaves the value unset too.
             bool finite = true;
             for(const auto& shadow : m_box_shadows)
-                finite = finite && std::isfinite(shadow.x.val()) && std::isfinite(shadow.y.val()) &&
-                         std::isfinite(shadow.blur.val()) && std::isfinite(shadow.spread.val());
+                finite = finite && length_in_range(shadow.x.val()) && length_in_range(shadow.y.val()) &&
+                         length_in_range(shadow.blur.val()) && length_in_range(shadow.spread.val());
             if(!finite)
                 m_box_shadows.clear();
         }

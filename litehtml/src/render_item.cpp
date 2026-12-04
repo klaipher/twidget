@@ -1346,8 +1346,16 @@ void litehtml::render_item::draw_stacking_context(uint_ptr hdc, pixel_t x, pixel
 static litehtml::transform_matrix group_transform(const litehtml::css_properties& el_css, const litehtml::position& border_box)
 {
     using namespace litehtml;
-    pixel_t          ox = border_box.x + el_css.get_transform_origin_x().calc_percent(border_box.width);
-    pixel_t          oy = border_box.y + el_css.get_transform_origin_y().calc_percent(border_box.height);
+    // A percentage resolved here can reach clamp_length's limit (translate(3e38%)): such a transform is unset as a
+    // non-finite one is (below).
+    bool    clamped = false;
+    auto    percent = [&](const css_length& length, pixel_t base) {
+        const float px = length.calc_percent(base).value();
+        clamped        = clamped || !length_in_range(px);
+        return px;
+    };
+    pixel_t          ox = border_box.x + percent(el_css.get_transform_origin_x(), border_box.width);
+    pixel_t          oy = border_box.y + percent(el_css.get_transform_origin_y(), border_box.height);
     transform_matrix m{1, 0, 0, 1, -ox.value(), -oy.value()};
     const auto&      functions = el_css.get_transform();
     for(auto it = functions.rbegin(); it != functions.rend(); ++it)
@@ -1356,8 +1364,8 @@ static litehtml::transform_matrix group_transform(const litehtml::css_properties
         switch(it->kind)
         {
         case transform_function::translate:
-            f.tx = it->x.calc_percent(border_box.width).value();
-            f.ty = it->y.calc_percent(border_box.height).value();
+            f.tx = percent(it->x, border_box.width);
+            f.ty = percent(it->y, border_box.height);
             break;
         case transform_function::scale:
             f.a = it->v[0];
@@ -1388,7 +1396,7 @@ static litehtml::transform_matrix group_transform(const litehtml::css_properties
     // Telegram: finite factors can still compose to a non-finite matrix (scale(1e20) scale(1e20)), as can a
     // percentage or a transform-origin resolved against the box here. Such a transform is unset: identity.
     const transform_matrix composed = m.then(transform_matrix{1, 0, 0, 1, ox.value(), oy.value()});
-    if(!std::isfinite(composed.a) || !std::isfinite(composed.b) || !std::isfinite(composed.c) ||
+    if(clamped || !std::isfinite(composed.a) || !std::isfinite(composed.b) || !std::isfinite(composed.c) ||
        !std::isfinite(composed.d) || !std::isfinite(composed.tx) || !std::isfinite(composed.ty))
         return transform_matrix();
     return m.then(transform_matrix{1, 0, 0, 1, ox.value(), oy.value()});
