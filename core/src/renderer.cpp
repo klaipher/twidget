@@ -2461,10 +2461,11 @@ private:
         const Font* font = font_of(h);
         return font ? font->face : nullptr;
     }
-    std::vector<std::string_view> painted_units(litehtml::uint_ptr h, std::string_view text) const override {
+    std::vector<std::string_view> painted_units(litehtml::uint_ptr h, std::string_view text, float word_spacing) const override {
         const Font* font = font_of(h);
         if (font && font->letter_spacing != 0) return spacing_units(text);
-        if (font && font->word_spacing != 0 && spacing_spaces(text)) return spacing_words(text);
+        // The fork's fonts carry no word-spacing: draw_spaced_text hands the run's at paint, so it is asked for here.
+        if (font && (font->word_spacing != 0 || word_spacing != 0) && spacing_spaces(text)) return spacing_words(text);
         return {};
     }
     std::vector<size_t> break_points(const std::string& text) const override { return TextBreaker::points(text); }

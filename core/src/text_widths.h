@@ -69,7 +69,8 @@ public:
     class Fonts {
     public:
         virtual FaceWidths* face(litehtml::uint_ptr font) const = 0;
-        virtual std::vector<std::string_view> painted_units(litehtml::uint_ptr font, std::string_view text) const = 0;
+        /// `word_spacing`: the run's own, which the fork's litehtml hands draw_spaced_text at paint (the font has none).
+        virtual std::vector<std::string_view> painted_units(litehtml::uint_ptr font, std::string_view text, float word_spacing) const = 0;
         virtual std::vector<size_t> break_points(const std::string& text) const = 0;
 
     protected:

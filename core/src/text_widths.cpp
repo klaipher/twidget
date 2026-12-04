@@ -49,7 +49,10 @@ void LayoutWidths::before(const std::vector<litehtml::el_text*>& owed, const std
         const litehtml::uint_ptr font = text->css().get_font();
         FaceWidths* face = fonts_.face(font);
         if (!face) continue;
-        for (std::string_view unit : fonts_.painted_units(font, text->display_text())) asking.add(face, unit);
+        // Nanogram: word-spacing reaches the container at paint (draw_spaced_text), as the run's parent has it.
+        const auto parent = text->parent();
+        const float word_spacing = parent && !text->is_white_space() ? float(parent->css().get_word_spacing()) : 0.f;
+        for (std::string_view unit : fonts_.painted_units(font, text->display_text(), word_spacing)) asking.add(face, unit);
         if (text->breaks_in_line() || text->breaks_at_narrowest()) breakable_.push_back(text);
     }
     asking.send(backend_);
