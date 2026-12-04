@@ -1,6 +1,7 @@
 #ifndef LITEHTML_STRING_ID_H
 #define LITEHTML_STRING_ID_H
 
+#include <cstddef>
 #include <string>
 
 namespace litehtml
@@ -144,6 +145,15 @@ namespace litehtml
     // property in getComputedStyle) must not go through it.
     bool               _find_id(const std::string& str, string_id& id);
     const std::string& _s(string_id id);
+
+    struct string_id_usage
+    {
+        size_t names = 0;
+        size_t bytes = 0;
+    };
+    string_id_usage _id_usage();
+    // The names the calling thread added to the table and their bytes, since the thread began.
+    string_id_usage _id_thread_usage();
 
 } // namespace litehtml
 

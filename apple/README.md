@@ -8,9 +8,9 @@ A Swift package for macOS on twidget's litehtml fork, and the renderer behind th
 | `LiteHTML` | The renderer core: parsing, sanitizing, layout, CoreGraphics and Metal drawing, hit testing, text selection |
 | `TwidgetAssets` | An icon set (a Phosphor Icons subset) and the portable C++ resolver for `icon:` URLs |
 | `TwidgetIcons` | The same icons from Swift: an `icon:` URL as a `data:` URL |
-| `HTMLScript` | A lighter standalone mode: `render()` returns HTML, actions and timers drive it. Runs on QuickJS by default (hard heap cap, the same engine as widget-sandbox); JavaScriptCore is available as `JSCScriptRuntime` |
+| `HTMLScript` | A lighter standalone mode: `render()` returns HTML, actions and timers drive it. Runs on JavaScriptCore (`JSCScriptRuntime`): this branch has no QuickJS, widget-sandbox's macOS branch runs widgets on Nova only |
 | `Twidget3D` | three.js r160 with its WebGL renderer replaced by a Metal one |
-| `HTML3D` | `<script src="app:three">` for `HTMLScript`, on `Twidget3D`, on QuickJS or JavaScriptCore |
+| `HTML3D` | `<script src="app:three">` for `HTMLScript`, on `Twidget3D`, on JavaScriptCore |
 | `Twidget3DSandbox` | widget-sandbox's experimental 3D channel (`Widget3DBackend`) on `Twidget3D` |
 | `HTMLSandbox` | The CPU quota policy and the large-stack script thread |
 
@@ -36,7 +36,7 @@ TWIDGET_WIDGET_SANDBOX=https://github.com/TelegramMessenger/widget-sandbox.git s
 
 The host also sends `safeArea` with the content inset and covered corner. The Swift renderer sets the six protected `--tg-content-safe-area-*` root variables, adds the bottom band to unstyled body padding, and retains the values across theme changes. Hosts supply the area before boot and update it when caption or timestamp layout changes; all values default to zero.
 
-With widget-sandbox v0.6.0, the Swift renderer enforces the strict paint policy before presenting a frame: at most 16 heavy boxes, including pseudo-elements and running effect animations, and at most 2 with backdrop-filter. Disabled and pressed buttons retain their static opacity exemption. Theme, width, safe-area and pointer changes are checked through the computed cascade; `prefers-color-scheme` follows the chat theme. A limit is reported once through the renderer seam. Stopped frames have no blurred box shadows, filters, backdrop filters or transparency, and zero-opacity subtrees stay hidden. Under `compat`, paint limits are not counted. Split operation batches are applied in order and presented at the task boundary.
+With widget-sandbox v0.6.0, the Swift renderer enforces the strict paint policy before presenting a frame with at most 16 heavy boxes, including pseudo-elements and running effect animations, and at most 2 with backdrop-filter. Disabled and pressed buttons retain their static opacity exemption. Theme, width, safe-area and pointer changes are checked through the computed cascade; `prefers-color-scheme` follows the chat theme. A limit is reported once through the renderer seam. Stopped frames have no blurred box shadows, filters, backdrop filters or transparency, and zero-opacity subtrees stay hidden. Under `compat`, paint limits are not counted. Split operation batches are applied in order and presented at the task boundary.
 
 A host adapter is a few lines:
 
@@ -77,7 +77,6 @@ On the ported corpus, every widget lays out to WebKit's height within 4 pt, and 
 - Scroll containers are clipped, as widget profile 1 asks. `WidgetHost.Options.nativeScrolling` scrolls them natively, an experiment that widget-sandbox honours only in debug builds and builds with `TWIDGET_EXPERIMENTAL_SCROLLING`.
 - Fallback fonts for symbols such as ✕ can differ from WebKit's choice.
 - WebGL is not part of widget-sandbox's protocol.
-- The heavy-box limit of widget-sandbox v0.6.0 (16 boxes with blurred shadows, filters or transparency, 2 with `backdrop-filter`) is counted by TwidgetCore, not yet by this renderer.
 
 ### Script animations
 
@@ -143,7 +142,7 @@ Every document is validated before layout. The validator is an allowlist, not a 
 - **Attributes.** Attributes are allowlisted, every `on*` handler is dropped, and attributes with the reserved `data-lh-` prefix cannot be forged.
 - **URLs.** Links may use `http`, `https`, `mailto` and `#fragment`. Images may only use `data:image/…` with an allowlisted MIME type and `icon:` names from the built-in icon set. SVG images go through the same validator as inline SVG and load nothing external. A host adds its own schemes with `LHSanitizer.setLinkSchemes(_:imageSchemes:)`. URLs with those schemes reach the host's link handler or image provider. The renderer never fetches anything.
 - **CSS.** At-rules are allowlisted, so `@import`, `@font-face` and `@namespace` are removed. Every `url()` and image function is checked against the image rules, and `behavior` and `-moz-binding` are blocked.
-- **Structure limits.** The parser stops at 256 levels of nesting, 20,000 elements and 200,000 table cells, so a hostile document cannot make layout explode. Patched-in subtrees count against the same limits.
+- **Structure limits.** The parser stops at 128 levels of nesting, 20,000 elements and 200,000 table cells, so a hostile document cannot make layout explode. Patched-in subtrees count against the same limits.
 - **Canvas sources.** Only `<canvas>` may show a canvas bitmap, through the renderer's own `twcanvas:` source; `<img>`, SVG `<image>` and CSS `url()` can't reference one.
 - **Bounded caches.** Shared font, canvas font, color, raster and interpolation caches are all bounded, so no widget can grow memory through them.
 - **Reporting.** `sanitizerCounts` and `sanitizerDetails` report what was removed, for logs and tests.
@@ -186,7 +185,7 @@ script?.performAction("tap", value: nil)
 | Output | 256 KB of HTML per `render()` |
 | Hidden documents | Timers and frames pause when the host calls `setVisible(false)`. Due timeouts fire when the document becomes visible again. |
 
-On JavaScriptCore, the memory guard measures the process footprint around a call. That makes it a heuristic, not an isolation boundary. On QuickJS, the limit is a hard heap cap per document.
+On JavaScriptCore, the memory guard measures the process footprint around a call. That makes it a heuristic, not an isolation boundary.
 
 The frame clock is a `CVDisplayLink` bound to the display the host reports through `HTMLScript.setDisplay`, so animations run at the display's refresh rate, including 120 Hz ProMotion. `HTMLScript.errorMarkup` controls how a script error is shown.
 
@@ -208,14 +207,7 @@ public protocol HTMLScriptContext: AnyObject {
 - `invoke` calls one of the hooks: `fire`, `frame`, `callRender`, `callAction`, `callInput` or `describe`.
 - An engine throws `HTMLScriptError` with `.timeLimit`, `.outOfMemory` or `.exception`. The sandbox turns those into a stopped script or an error line.
 
-`QuickJSScriptRuntime` (the default) and `JSCScriptRuntime` are the two implementations. QuickJS is widget-sandbox's `CQuickJS` product, built from its [TelegramMessenger/quickjs](https://github.com/TelegramMessenger/quickjs) submodule: a widget-sandbox checkout needs `git submodule update --init`, and SwiftPM fetches it on its own. To switch engines:
-
-```swift
-HTMLScript.runtime = JSCScriptRuntime.shared
-HTMLScript.runtime = QuickJSScriptRuntime(memoryLimitBytes: 64 << 20)
-```
-
-QuickJS has no `Intl`. Scripts that format dates or numbers with it need a shim on that runtime.
+`JSCScriptRuntime.shared` is the implementation and the default. The QuickJS runtime left with widget-sandbox's `CQuickJS` product: on this branch nothing in twidget builds QuickJS.
 
 ### Libraries
 
@@ -258,7 +250,7 @@ const renderer = new THREE.WebGLRenderer();
 - Up to four lights, with a directional shadow map.
 - Transparency sorting.
 
-Call `HTML3DSession.register()` once. Then attach the layer from `script.scene3D?.makeLayer()` to your view. The bridge reads typed arrays in place on both runtimes, through the JavaScriptCore C API or the QuickJS typed-array shim.
+Call `HTML3DSession.register()` once. Then attach the layer from `script.scene3D?.makeLayer()` to your view. The bridge reads typed arrays in place through the JavaScriptCore C API.
 
 ## Performance
 
@@ -282,14 +274,13 @@ All work happens in the Lab, and every optimization is checked against a fresh r
 
 | Tool | What it does |
 |---|---|
-| `LiteHTMLLab` | Benchmarks, verification, `sanitize`, `scripttest [--runtime quickjs]`, `threetest` and a live viewer |
+| `LiteHTMLLab` | Benchmarks, verification, `sanitize`, `scripttest`, `threetest` and a live viewer |
 | `WebKitLab` | Renders the same chats in WKWebView, for comparison |
-| `EngineLab` | Compares JavaScriptCore with QuickJS |
 | `PresentLab` | Experiments with presentation paths |
 
 Sample chats live in `Examples/chats`. The [native solar-system example](Examples/native-3d/README.md)
 uses smooth meshes, native lighting and depth through the existing HTML3D path;
-its offscreen checker exercises QuickJS and JavaScriptCore. It is standalone
+its offscreen checker exercises JavaScriptCore. It is standalone
 HTMLScript content, outside widget profile 1.
 
 ```sh
@@ -303,9 +294,9 @@ swift build -c release
 
 ### Native stress kit harness
 
-`StressRunnerTests/testStressKit` runs the widget-sandbox stress kit with the Swift host and Apple litehtml renderer in a stand-in bubble. Enable it with `TW_STRESS=1`, `TWIDGET_WIDGET_SANDBOX` set to the sandbox path, and `TW_STRESS_OUT` to a fresh output folder. It writes one upstream-compatible run file per pass (measure and production), checkpointed after every widget. Defaults follow the manifest; `TW_STRESS_WARMUP_MS`, `TW_STRESS_MEASURE_MS` and `TW_STRESS_COOLDOWN_MS` permit smoke runs. Short windows are marked `smoke` in the run files. The macOS 14 display link records host frame intervals; unavailable render work, refresh rate and dropped-frame measurements remain null. Debug smoke results are integration evidence, not optimized-device benchmark results. In Telegram macOS, `tools/tests/widgets/run.py --suite stress --stress-smoke` runs it and produces the upstream summary.
+Set `TW_STRESS=1`, point `TWIDGET_WIDGET_SANDBOX` to the sandbox checkout, and set `TW_STRESS_OUT` to a fresh directory before running `swift test --filter StressRunnerTests/testStressKit` from the repository root. The test writes a run file for each pass and checkpoints it after each widget. For a smoke run, set `TW_STRESS_WARMUP_MS`, `TW_STRESS_MEASURE_MS`, and `TW_STRESS_COOLDOWN_MS`. The output marks short runs as smoke tests. The macOS 14 display link records host frame intervals. Unavailable render work, refresh rate, and dropped-frame measurements remain null.
 
-The v0.3.0 client alignment adds four `V030LayoutTests`: constrained aspect-ratio and equal SVG grid cells, percentage fills spanning grid tracks, SVG fill-box origins after geometry moves, and quadratic-curve extrema. Grid intrinsic minimums resolve percentage descendants against an indefinite width; definite fractional rows share the existing track-sizing algorithm. Percentage image heights use the intrinsic ratio when their containing height is indefinite. SVG shape CSS transforms share fill bounds between painting and geometry queries. No widget quotas or upstream conformance fixtures are changed.
+`V030LayoutTests` covers aspect ratios constrained by width, equal SVG grid cells, percentage fills spanning grid tracks, and SVG transform origins that follow the geometry and use curve extrema.
 
 ## License
 

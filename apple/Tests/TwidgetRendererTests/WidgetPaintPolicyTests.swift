@@ -12,7 +12,7 @@ final class WidgetPaintPolicyTests: XCTestCase {
     }
 
     func fixture() throws -> [String: Any] {
-        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let path = repository.deletingLastPathComponent().appendingPathComponent("widget-sandbox/packages/core/tests/fixtures/paint-policy.json")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
     }

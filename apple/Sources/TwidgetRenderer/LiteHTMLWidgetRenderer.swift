@@ -18,6 +18,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
     }
     public var onDiag: ((String, String) -> Void)?
+    public var operationWatchdog: (() -> (() -> Void))?
     public var schedule: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
     public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     public var isOnExecutor: () -> Bool = { Thread.isMainThread }
@@ -76,7 +77,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var theme: String
     private(set) var document: LHDocument?
     private var themeVariables = WidgetThemeStyle.variables(nil)
-    private var safeAreaVariables = WidgetThemeStyle.contentSafeArea(nil)
+    private var safeAreaVariables = WidgetThemeStyle.place(surface: nil, device: nil, content: nil, viewport: nil)
+    private var placeSurface: Any?
+    private var placeViewportHeight: Any?
+    private var deviceInset: Any?
+    private var contentInset: Any?
     private var masterCSS = WidgetThemeStyle.masterCSS(WidgetThemeStyle.variables(nil) + WidgetThemeStyle.contentSafeArea(nil))
     private let selectsTextByDefault: Bool
     private var buffered: [String] = []
@@ -672,6 +677,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var meterDepth = 0
 
     private func metered<T>(_ body: () -> T) -> T {
+        let finish = meterDepth == 0 ? operationWatchdog?() : nil
+        defer { finish?() }
         meterDepth += 1
         let cpuStart = LiteHTMLWidgetRenderer.threadCPUSeconds()
         defer {
@@ -809,7 +816,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     public var tileDebug: String {
-        return "detached=\(documentView.detached) preparing=\(documentView.preparing) held=\(held.count) throttle-ms=\(Int(throttleRemaining(CACurrentMediaTime()) * 1000)) tiles=\(documentView.tileCount) trimmed=\(documentView.tilesTrimmed) \(documentView.flushDebug) doc=\(document != nil) h=\(document.map { Int($0.size.height) } ?? -1) inWindow=\(documentView.windowState.inWindow) onScreen=\(isOnScreen) hostVisible=\(hostVisible) frozen=\(frozen) destroyed=\(destroyed)"
+        return "detached=\(documentView.detached) preparing=\(documentView.preparing) held=\(held.count) throttle-ms=\(Int(throttleRemaining(CACurrentMediaTime()) * 1000)) tiles=\(documentView.tileCount) trimmed=\(documentView.tilesTrimmed) \(documentView.flushDebug) doc=\(document != nil) h=\(document.map { $0.size.height } ?? -1) inWindow=\(documentView.windowState.inWindow) onScreen=\(isOnScreen) hostVisible=\(hostVisible) frozen=\(frozen) destroyed=\(destroyed)"
     }
 
     public var isPrepared: Bool {
@@ -1039,12 +1046,19 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             startClock()
         case "frozen":
             freeze(reason: (message["reason"] as? String) ?? "", fatal: (message["fatal"] as? Bool) ?? false)
-        case "theme", "safeArea":
-            if message["type"] as? String == "theme" {
+        case "theme", "safeArea", "deviceSafeArea", "surface":
+            switch message["type"] as? String {
+            case "theme":
                 themeVariables = WidgetThemeStyle.variables(message["theme"])
-            } else {
-                safeAreaVariables = WidgetThemeStyle.contentSafeArea(message["inset"])
+            case "safeArea":
+                contentInset = message["inset"]
+            case "deviceSafeArea":
+                deviceInset = message["inset"]
+            default:
+                placeSurface = message["surface"]
+                placeViewportHeight = message["viewportHeight"]
             }
+            safeAreaVariables = WidgetThemeStyle.place(surface: placeSurface, device: deviceInset, content: contentInset, viewport: placeViewportHeight)
             let variables = themeVariables + safeAreaVariables
             let css = WidgetThemeStyle.masterCSS(variables, selectsTextByDefault: selectsTextByDefault)
             let restyled = css != masterCSS
@@ -1970,7 +1984,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         stage("style-patch")
         let html = fast == nil || LiteHTMLWidgetRenderer.patchCheck ? dom.serialize(theme: theme, overrides: overrides, canvasSource: { [unowned self] node in self.canvasSource(node) }) : ""
         stage("serialize")
-        let next = fast ?? LHDocument(html: html, css: masterCSS, previous: document, viewportSize: layoutViewport)
+        var next = fast ?? LHDocument(html: html, css: masterCSS, previous: document, viewportSize: layoutViewport)
         next.controlsActive = controlsActive
         next.setDarkColorScheme(theme == "dark")
         checkPaint(next)
@@ -2026,6 +2040,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             }
         }
         _ = next.layout(maxWidth: width, preferredWidth: width)
+        if widgetRasterPixelSize(width: width, height: next.size.height, scale: documentView.scale) == nil {
+            next = LHDocument(html: #"<body style="margin:0;padding:0;min-height:1px"></body>"#, css: masterCSS, previous: nil, viewportSize: layoutViewport)
+            _ = next.layout(maxWidth: width, preferredWidth: width)
+            lastLayoutOverrides = nil
+        }
         for (id, offset) in scrolling.offsets {
             _ = next.setScrollOffset(offset, attribute: WidgetDOM.idAttribute, value: String(id))
         }
@@ -2335,7 +2354,10 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         _ = reference.layout(maxWidth: width, preferredWidth: width)
         let size = CGSize(width: width, height: max(1, ceil(document.size.height)))
         let scale = documentView.scale
-        let pw = Int(ceil(size.width * scale)), ph = Int(ceil(size.height * scale))
+        guard let pixelSize = widgetRasterPixelSize(width: width, height: document.size.height, scale: scale) else {
+            return
+        }
+        let pw = Int(pixelSize.width), ph = Int(pixelSize.height)
         func render(_ body: (CGContext) -> Void) -> CGImage? {
             guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return nil
@@ -3934,6 +3956,8 @@ class WidgetDocumentView: NSView {
             guard let view = view, let document = view.document else {
                 return
             }
+            let finish = view.owner?.operationWatchdog?()
+            defer { finish?() }
             let start = CACurrentMediaTime()
             let clip = ctx.boundingBoxOfClipPath
             let origin = layer.frame.origin
@@ -4034,7 +4058,10 @@ class WidgetDocumentView: NSView {
         let space = WidgetDocumentView.surfaceSpace
         let margin = WidgetDocumentView.cullMargin
         let schedule = owner?.scheduleUrgent
+        let watchdog = owner?.operationWatchdog
         let draw = { [weak self] in
+            let finishOperation = watchdog?()
+            defer { finishOperation?() }
             let start = CACurrentMediaTime()
             var made: [(index: Int, rect: CGRect, surface: IOSurfaceRef)] = []
             for job in jobs {
@@ -4619,7 +4646,10 @@ class WidgetDocumentView: NSView {
         let space = WidgetDocumentView.surfaceSpace
         let margin = WidgetDocumentView.cullMargin
         let schedule = owner?.scheduleUrgent
+        let watchdog = owner?.operationWatchdog
         let draw = { [weak self] in
+            let finishOperation = watchdog?()
+            defer { finishOperation?() }
             var made: [(index: Int, rect: CGRect, surface: IOSurfaceRef, partial: Bool, dirty: CGRect, usedSpare: Bool)] = []
             var aborted = false
             var stats = WidgetTileStats.Snapshot()
@@ -4981,6 +5011,19 @@ class WidgetDocumentView: NSView {
         tiles.removeAll()
     }
 
+    private func retireTilesForResize() {
+        syncInvalidations += 1
+        for tile in tiles {
+            dropSpare(tile)
+            if tile.layer.contents != nil {
+                retiredGridLayers.append(tile.layer)
+            } else {
+                tile.layer.twRemoveFromSuperlayer()
+            }
+        }
+        tiles.removeAll()
+    }
+
     private(set) var tilesTrimmed = false
 
     static let trimsDetached = ProcessInfo.processInfo.environment["TW_TRIM_DETACHED"] != nil
@@ -5013,13 +5056,19 @@ class WidgetDocumentView: NSView {
 
     private func syncGrid(layer: CALayer, document: LHDocument, scale: CGFloat) -> (columns: Int, tileSize: CGFloat, height: CGFloat, space: CGColorSpace)? {
         let space = WidgetDocumentView.screenTagged ? (window?.colorSpace?.cgColorSpace ?? WidgetDocumentView.surfaceSpace) : WidgetDocumentView.surfaceSpace
-        let height = max(1, ceil(document.size.height))
-        let pixelWidth = Int(ceil(size.width * scale))
-        if pixelWidth <= 0 || Int(ceil(height * scale)) <= 0 || pixelWidth > 16384 || height * scale > 16384 {
+        let documentHeight = document.size.height
+        guard let pixels = widgetRasterPixelSize(width: size.width, height: documentHeight, scale: scale) else {
+            removeTiles()
             return nil
         }
+        let height = max(1, ceil(documentHeight))
+        let pixelWidth = Int(pixels.width)
         if surfaceSpace.map({ $0 != space }) ?? true || surfaceWidth != pixelWidth {
-            removeTiles()
+            if detached, surfaceSpace == space, !tilesTrimmed {
+                retireTilesForResize()
+            } else {
+                removeTiles()
+            }
             surfaceSpace = space
             surfaceWidth = pixelWidth
         }
@@ -5192,6 +5241,11 @@ class WidgetDocumentView: NSView {
 
     func showBadge(_ text: String, fatal: Bool) {
         guard let layer = contentLayer else {
+            return
+        }
+        guard !text.isEmpty else {
+            badgeLayer?.removeFromSuperlayer()
+            badgeLayer = nil
             return
         }
         if fatal {
@@ -5758,6 +5812,8 @@ final class WidgetBackingStoreDocumentView: WidgetDocumentView {
         guard let document = document, let ctx = NSGraphicsContext.current?.cgContext else {
             return
         }
+        let finish = owner?.operationWatchdog?()
+        defer { finish?() }
         let start = CACurrentMediaTime()
         defer {
             recordDraw((CACurrentMediaTime() - start) * 1000)

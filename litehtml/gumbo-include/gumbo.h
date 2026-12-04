@@ -679,6 +679,24 @@ typedef struct GumboInternalOptions {
    * stopped_at_attribute_limit. -1 for no limit. Default: -1.
    */
   int max_total_attribute_bytes;
+
+  /**
+   * Telegram (twidget 6f41081): parsing stops between tokens, setting
+   * GumboOutput::truncated, once more than this many elements are open at
+   * once. Unlike max_tree_depth, which ignores deeper start tags, the rest of
+   * the input is dropped. -1 for no limit. Default: -1; litehtml's documents
+   * use 400 (document_gumbo_options in document.cpp).
+   */
+  int max_open_elements;
+
+  /**
+   * Telegram (twidget 6f41081): parsing stops between tokens, setting
+   * GumboOutput::truncated, once the elements cloned for the active formatting
+   * elements (each its node and the length of its start tag) pass the input's
+   * length plus this many bytes. -1 for no limit. Default: -1; litehtml's
+   * documents use 1 MiB.
+   */
+  int max_cloned_bytes_over_input;
 } GumboOptions;
 
 /** Default options struct; use this with gumbo_parse_with_options. */
@@ -715,6 +733,12 @@ typedef struct GumboInternalOutput {
    * options->max_total_attribute_bytes.
    */
   bool stopped_at_attribute_limit;
+
+  /**
+   * Telegram (twidget 6f41081): parsing stopped at options->max_open_elements
+   * or options->max_cloned_bytes_over_input.
+   */
+  bool truncated;
 } GumboOutput;
 
 /**

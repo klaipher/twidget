@@ -60,7 +60,7 @@ static void* malloc_wrapper(void* unused, size_t size) { return malloc(size); }
 static void free_wrapper(void* unused, void* ptr) { free(ptr); }
 
 const GumboOptions kGumboDefaultOptions = {&malloc_wrapper, &free_wrapper, NULL,
-    8, false, 0, GUMBO_TAG_LAST, GUMBO_NAMESPACE_HTML, 512, 256, 100000, 512, -1, -1};
+    8, false, 0, GUMBO_TAG_LAST, GUMBO_NAMESPACE_HTML, 512, 256, 100000, 512, -1, -1, -1, -1};
 
 static const GumboStringPiece kDoctypeHtml = GUMBO_STRING("html");
 static const GumboStringPiece kPublicIdHtml4_0 =
@@ -408,6 +408,8 @@ typedef struct GumboInternalParserState {
   // Telegram fork: bytes of the attribute strings the tree keeps so far, against
   // options->max_total_attribute_bytes.
   size_t _attribute_bytes;
+
+  size_t _cloned_bytes;
 } GumboParserState;
 
 static bool token_has_attribute(const GumboToken* token, const char* name) {
@@ -502,6 +504,7 @@ static void output_init(GumboParser* parser) {
   output->stopped_at_node_limit = false;
   output->stopped_at_attribute_limit = false;
   output->root = NULL;
+  output->truncated = false;
   output->document = new_document_node(parser);
   parser->_output = output;
   gumbo_init_errors(parser);
@@ -529,6 +532,7 @@ static void parser_state_init(GumboParser* parser) {
   parser_state->_node_count = 0;
   parser_state->_attribute_count = 0;
   parser_state->_attribute_bytes = 0;
+  parser_state->_cloned_bytes = 0;
   parser->_parser_state = parser_state;
 }
 
@@ -1379,6 +1383,8 @@ GumboNode* clone_node(
   assert(node->type == GUMBO_NODE_ELEMENT || node->type == GUMBO_NODE_TEMPLATE);
   GumboNode* new_node = gumbo_parser_allocate(parser, sizeof(GumboNode));
   parser->_parser_state->_node_count++;
+  parser->_parser_state->_cloned_bytes +=
+      sizeof(GumboNode) + node->v.element.original_tag.length;
   *new_node = *node;
   new_node->v.element.is_open = false;
   new_node->parent = NULL;
@@ -4188,6 +4194,20 @@ GumboOutput* gumbo_parse_with_options(
     if (state->_reprocess_current_token) {
       state->_reprocess_current_token = false;
     } else {
+      // Telegram (twidget 6f41081), through options: open elements at once
+      // (a tree is at most twice as deep), and bytes cloned on top of the
+      // input's length. Between tokens, with no text buffered, so the tree is
+      // the one a document ending here would give.
+      if (state->_text_node._buffer.length == 0 &&
+          ((options->max_open_elements >= 0 &&
+               state->_open_elements.length >
+                   (unsigned int) options->max_open_elements) ||
+              (options->max_cloned_bytes_over_input >= 0 &&
+                  state->_cloned_bytes >
+                      length + (size_t) options->max_cloned_bytes_over_input))) {
+        parser._output->truncated = true;
+        break;
+      }
       GumboNode* current_node = get_current_node(&parser);
       gumbo_tokenizer_set_is_current_node_foreign(&parser,
           current_node &&

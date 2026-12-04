@@ -165,6 +165,11 @@ static void RegisterDemoImages(void)
 
 @implementation LHImages
 
++ (nullable NSString *)iconPNGDataURL:(NSString *)url
+{
+    return LHIconPNGDataURL(url);
+}
+
 #if TARGET_OS_OSX
 + (void)registerImage:(NSImage *)image name:(NSString *)name
 {

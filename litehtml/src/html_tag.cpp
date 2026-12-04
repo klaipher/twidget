@@ -141,7 +141,10 @@ namespace litehtml
     litehtml::elements_list litehtml::html_tag::select_all(const std::string& selector)
     {
         css_selector sel;
-        sel.parse(selector, get_document()->mode());
+        if(!sel.parse(selector, get_document()->mode()))
+        {
+            return {};
+        }
 
         return select_all(sel);
     }
@@ -169,7 +172,10 @@ namespace litehtml
     litehtml::element::ptr litehtml::html_tag::select_one(const std::string& selector)
     {
         css_selector sel;
-        sel.parse(selector, get_document()->mode());
+        if(!sel.parse(selector, get_document()->mode()))
+        {
+            return nullptr;
+        }
 
         return select_one(sel);
     }
@@ -196,6 +202,7 @@ namespace litehtml
     {
         constexpr int64_t        kSelectorStepBudget = 4000000;
         thread_local int         g_apply_depth       = 0;
+        thread_local int         g_budget_depth      = 0;
         thread_local int64_t     g_selector_steps    = 0;
         // Telegram (VENDOR.md edit 18): the session the steps count into, the one the outermost pass in progress counts
         // into (only a pass over the session's own document does), and that pass's limit.
@@ -213,7 +220,7 @@ namespace litehtml
     // Telegram (VENDOR.md edit 78).
     bool counter_lookup_step()
     {
-        return !(g_apply_depth > 0 && ++g_selector_steps > g_selector_limit);
+        return !((g_apply_depth > 0 || g_budget_depth > 0) && ++g_selector_steps > g_selector_limit); // and in a selector_budget (609a946)
     }
 
     namespace
@@ -233,7 +240,15 @@ namespace litehtml
             std::unordered_map<const element*, size_t>       index;
         };
 
-        thread_local std::unordered_map<const element*, sibling_index> g_sibling_indexes;
+        // Function-local, so it is built on first use. A namespace-scope
+        // thread_local of class type is built by the executable's TLS callback
+        // for every new thread, including one that starts before the C runtime
+        // is initialized, and its allocation then crashes the process.
+        std::unordered_map<const element*, sibling_index>& sibling_indexes()
+        {
+            thread_local std::unordered_map<const element*, sibling_index> indexes;
+            return indexes;
+        }
 
         struct apply_scope
         {
@@ -245,10 +260,14 @@ namespace litehtml
                     g_pass_session = g_step_session && tag && g_step_session->owner == tag->get_document().get()
                                          ? g_step_session
                                          : nullptr;
-                    g_selector_steps = g_pass_session ? g_pass_session->used : 0;
-                    g_selector_limit = g_pass_session ? g_pass_session->limit : kSelectorStepBudget;
+                    // Telegram (609a946): outside a session, a pass inside a selector_budget goes on from what it spent.
+                    if(g_pass_session || g_budget_depth == 0)
+                    {
+                        g_selector_steps = g_pass_session ? g_pass_session->used : 0;
+                        g_selector_limit = g_pass_session ? g_pass_session->limit : kSelectorStepBudget;
+                    }
                     g_apply_pass++;
-                    g_sibling_indexes.clear();
+                    sibling_indexes().clear();
                 }
             }
             apply_scope()
@@ -259,12 +278,16 @@ namespace litehtml
                     g_selector_steps = 0;
 #else
                     // Telegram (VENDOR.md edit 18): a pass with no element to tell its document by counts into no session.
-                    g_pass_session   = nullptr;
-                    g_selector_steps = 0;
-                    g_selector_limit = kSelectorStepBudget;
+                    g_pass_session = nullptr;
+                    // Telegram (609a946): inside a selector_budget the pass spends what the operation has left.
+                    if(g_budget_depth == 0)
+                    {
+                        g_selector_steps = 0;
+                        g_selector_limit = kSelectorStepBudget;
+                    }
 #endif
                     g_apply_pass++;
-                    g_sibling_indexes.clear();
+                    sibling_indexes().clear();
                 }
             }
 #if 0
@@ -278,6 +301,12 @@ namespace litehtml
             }
 #endif
         };
+
+        // A walk over a child list is charged to the selector budget: one step for every 64 children.
+        void charge_children(size_t count)
+        {
+            g_selector_steps += static_cast<int64_t>(count / 64);
+        }
     }
 
     // Telegram (VENDOR.md edit 18).
@@ -291,11 +320,14 @@ namespace litehtml
     {
         if(g_apply_depth++ == 0)
         {
-            g_pass_session   = g_step_session && g_step_session->owner == doc ? g_step_session : nullptr;
-            g_selector_steps = g_pass_session ? g_pass_session->used : 0;
-            g_selector_limit = g_pass_session ? g_pass_session->limit : kSelectorStepBudget;
+            g_pass_session = g_step_session && g_step_session->owner == doc ? g_step_session : nullptr;
+            if(g_pass_session || g_budget_depth == 0) // Telegram (609a946), as apply_scope
+            {
+                g_selector_steps = g_pass_session ? g_pass_session->used : 0;
+                g_selector_limit = g_pass_session ? g_pass_session->limit : kSelectorStepBudget;
+            }
             g_apply_pass++;
-            g_sibling_indexes.clear();
+            sibling_indexes().clear();
         }
     }
 
@@ -340,6 +372,18 @@ namespace litehtml
         };
     } // namespace
 
+    // Telegram (609a946): one budget of selector steps for an operation that matches outside a stylesheet pass (a pointer
+    // move's walk, a media refresh, an in-place restyle): the passes inside it go on counting from what it spent.
+    selector_budget::selector_budget()
+    {
+        if(g_budget_depth++ == 0 && g_apply_depth == 0)
+        {
+            g_selector_steps = 0;
+            g_selector_limit = kSelectorStepBudget;
+        }
+    }
+
+    selector_budget::~selector_budget() { g_budget_depth--; }
     void litehtml::html_tag::apply_stylesheet(const litehtml::css& stylesheet)
     {
         const auto doc = get_document(); // Telegram (VENDOR.md edit 21)
@@ -372,7 +416,7 @@ namespace litehtml
             return false;
         for(const auto& child : m_children)
         {
-            if(child->tag() == __tag_before_ || child->tag() == __tag_after_ || !child->children().empty())
+            if(!child->is_text())
                 return false;
         }
         const int parent_id = parent() ? parent()->css().get_shared_id() : 0;
@@ -644,6 +688,11 @@ namespace litehtml
 
     void litehtml::html_tag::apply_selector(const css_selector::ptr& sel)
     {
+        const size_t max_used_styles = 256;
+        if(m_used_styles.size() >= max_used_styles)
+        {
+            return;
+        }
         {
             {
                 const auto& r = sel->m_right;
@@ -1168,7 +1217,7 @@ namespace litehtml
             for(const auto& us : m_used_styles)
             {
                 shareKey += us->m_used ? '|' : '!';
-                shareKey += std::to_string(reinterpret_cast<uintptr_t>(us->m_selector.get()));
+                shareKey += std::to_string(us->m_selector->place());
             }
             if(const css_properties* hit = doc->share_lookup(shareKey))
             {
@@ -1234,7 +1283,10 @@ namespace litehtml
     int litehtml::html_tag::select(const std::string& selector)
     {
         css_selector sel;
-        sel.parse(selector, get_document()->mode());
+        if(!sel.parse(selector, get_document()->mode()))
+        {
+            return select_no_match;
+        }
         return select(sel, true);
     }
 
@@ -1243,7 +1295,8 @@ namespace litehtml
 #if 0
         if(g_apply_depth > 0 && ++g_selector_steps > kSelectorStepBudget)
 #else
-        if(g_apply_depth > 0 && ++g_selector_steps > g_selector_limit) // Telegram (VENDOR.md edit 18)
+        // Telegram (VENDOR.md edit 18), and inside a selector_budget too (Telegram 609a946).
+        if((g_apply_depth > 0 || g_budget_depth > 0) && ++g_selector_steps > g_selector_limit)
 #endif
         {
             return select_no_match;
@@ -1352,6 +1405,12 @@ namespace litehtml
                 }
                 break;
             case select_pseudo_element:
+                // A generated box has no ::before or ::after of its own: only the bare form styles it.
+                if((m_tag == __tag_before_ || m_tag == __tag_after_) &&
+                   (selector.m_attrs.size() > 1 || selector.m_tag != star_id))
+                {
+                    return select_no_match;
+                }
                 if(attr.name == _after_)
                 {
                     if(selector.m_attrs.size() == 1 && selector.m_tag == star_id && m_tag != __tag_after_)
@@ -1670,7 +1729,7 @@ namespace litehtml
                 std::string text = value;
                 if(std::string(name) == "font-size" && text.find_first_not_of("0123456789.") == std::string::npos)
                     text += "px";
-                m_style.add(std::string(name) + ":" + text, "", nullptr);
+                m_style.add_property(_id(name), text, "", false, get_document()->container());
             }
         }
         for(auto& el : m_children)
@@ -2284,26 +2343,27 @@ namespace litehtml
         }
     }
 
+    static bool is_generated(const element& el)
+    {
+        return el.tag() == __tag_before_ || el.tag() == __tag_after_;
+    }
+
     namespace
     {
-        // Telegram (VENDOR.md edit 120): whether `child` counts for a positional pseudo-class in the sheet's pass under
-        // way (g_sheet_pass, which every pass over a sheet sets: a build's, a match in place, a match memo's replay). A
-        // ::before or an ::after counts from the pass of the sheet that made it on: a build passes over the whole tree
-        // sheet by sheet, so an author ::before did not exist yet when the master pass matched its owner's children
-        // (the UA layer's body>:first-child). Outside a sheet's pass every child counts.
+        // Whether `child` counts for a positional pseudo-class or a sibling combinator. Telegram (7661f1b): a ::before or
+        // an ::after is no sibling of the elements beside it, as CSS has it, so the structural pseudo-classes and the +
+        // and ~ combinators pass over them. This replaces edit 120's rule (one counted from the pass of the sheet that made
+        // it on), which made a child's place depend on when it was asked; made_in_sheet() is kept for the patch paths.
         bool counts_in_pass(const element& child)
         {
-            if(g_sheet_pass < 0 || (child.tag() != __tag_before_ && child.tag() != __tag_after_))
-                return true;
-            const auto* generated = dynamic_cast<const el_before_after_base*>(&child);
-            return !generated || generated->made_in_sheet() <= g_sheet_pass;
+            return !is_generated(child);
         }
     } // namespace
-
     bool html_tag::is_nth_child(const element::ptr& el, int num, int off, bool of_type,
                                 const css_selector::vector& selector_list) const
     {
         // Telegram (VENDOR.md edit 122): the children as matching reads them (visit_children_for_matching).
+        charge_children(m_children.size()); // Telegram (866f097)
         int  idx    = 1;
         bool result = false;
         visit_children_for_matching(false, [&](const element::ptr& child) {
@@ -2314,7 +2374,7 @@ namespace litehtml
             {
                 if(el == child)
                 {
-                    result = num != 0 ? (idx - off) * num >= 0 && (idx - off) % num == 0 : idx == off;
+                    result = num != 0 ? (int64_t(idx) - off) * num >= 0 && (int64_t(idx) - off) % num == 0 : idx == off; // 64 bits (4e2c977)
                     return false;
                 }
                 idx++;
@@ -2328,6 +2388,7 @@ namespace litehtml
                                      const css_selector::vector& selector_list) const
     {
         // Telegram (VENDOR.md edit 122): the children as matching reads them, from the last.
+        charge_children(m_children.size()); // Telegram (866f097)
         int  idx    = 1;
         bool result = false;
         visit_children_for_matching(true, [&](const element::ptr& child) {
@@ -2338,7 +2399,7 @@ namespace litehtml
             {
                 if(el == child)
                 {
-                    result = num != 0 ? (idx - off) * num >= 0 && (idx - off) % num == 0 : idx == off;
+                    result = num != 0 ? (int64_t(idx) - off) * num >= 0 && (int64_t(idx) - off) % num == 0 : idx == off; // 64 bits (4e2c977)
                     return false;
                 }
                 idx++;
@@ -2358,7 +2419,7 @@ namespace litehtml
         // in-place match holds at most its generated elements in m_children, under the 16 anyway).
         if(indexed && g_apply_depth > 0 && m_children.size() > 16 && !m_children_for_matching)
         {
-            auto& entry = g_sibling_indexes[this];
+            auto& entry = sibling_indexes()[this];
             if(entry.pass != g_apply_pass || entry.count != m_children.size())
             {
                 entry.pass  = g_apply_pass;
@@ -2367,7 +2428,7 @@ namespace litehtml
                 entry.index.clear();
                 for(auto& e : m_children)
                 {
-                    if(e->css().get_display() != display_inline_text)
+                    if(e->css().get_display() != display_inline_text && !is_generated(*e))
                     {
                         entry.index[e.get()] = entry.kids.size();
                         entry.kids.push_back(e.get());
@@ -2385,11 +2446,12 @@ namespace litehtml
                 *is_pseudo = (res & select_match_pseudo_class) != 0;
             return prev;
         }
-        // Telegram (VENDOR.md edit 122): the children as matching reads them.
+        // Telegram (VENDOR.md edit 122): the children as matching reads them; generated content is no sibling (7661f1b).
+        charge_children(m_children.size()); // Telegram (866f097)
         element::ptr ret;
         element::ptr found;
         visit_children_for_matching(false, [&](const element::ptr& e) {
-            if(e->css().get_display() == display_inline_text)
+            if(e->css().get_display() == display_inline_text || !counts_in_pass(*e))
                 return true;
             if(e != el)
             {
@@ -2414,11 +2476,12 @@ namespace litehtml
     litehtml::element::ptr litehtml::html_tag::find_sibling(const element::ptr& el, const css_selector& selector,
                                                             bool apply_pseudo /*= true*/, bool* is_pseudo /*= 0*/)
     {
-        // Telegram (VENDOR.md edit 122): the children as matching reads them.
+        // Telegram (VENDOR.md edit 122): the children as matching reads them; generated content is no sibling (7661f1b).
+        charge_children(m_children.size()); // Telegram (866f097)
         element::ptr ret    = nullptr;
         element::ptr answer = nullptr;
         visit_children_for_matching(false, [&](const element::ptr& e) {
-            if(e->css().get_display() == display_inline_text)
+            if(e->css().get_display() == display_inline_text || !counts_in_pass(*e))
                 return true;
             if(e == el)
             {
@@ -2498,7 +2561,7 @@ namespace litehtml
         return nullptr;
     }
 
-    void litehtml::html_tag::handle_counter_properties()
+    void litehtml::html_tag::handle_counter_properties(bool increment)
     {
         const auto& reset_property = m_style.get_property(_counter_reset_);
         if(reset_property.is<string_vector>())
@@ -2509,8 +2572,9 @@ namespace litehtml
         }
 
         const auto& inc_property = m_style.get_property(_counter_increment_);
-        if(inc_property.is<string_vector>())
+        if(increment && m_counter_changes < 2 && inc_property.is<string_vector>())
         {
+            m_counter_changes++;
             auto inc_function = [&](const string_id& name_id, const int value) { increment_counter(name_id, value); };
             parse_counter_tokens(inc_property.get<string_vector>(), 1, inc_function);
             return;
@@ -2519,6 +2583,12 @@ namespace litehtml
 
     void litehtml::html_tag::add_style(const style& style)
     {
+        // Telegram (4383064): an element's increments are applied when a rule changes what it increments, at most twice
+        // while its styles are collected, so a rule that says nothing new about counters neither costs nor counts.
+        const auto& added   = style.get_property(_counter_increment_);
+        const auto& counted = m_style.get_property(_counter_increment_);
+        const bool  changed = added.is<string_vector>() &&
+                              !(counted.is<string_vector>() && counted.get<string_vector>() == added.get<string_vector>());
         {
             // Telegram (VENDOR.md edit 21): the style-byte budget, charged before the copy.
             size_t charged = 0;
@@ -2526,13 +2596,13 @@ namespace litehtml
             {
                 // Past the budget only what holds no heap is kept (Ruling E48).
                 m_style.combine_fixed(style);
-                handle_counter_properties();
+                handle_counter_properties(changed);
                 return;
             }
             m_style_charged += charged;
         }
         m_style.combine(style);
-        handle_counter_properties();
+        handle_counter_properties(changed);
     }
 
     void litehtml::html_tag::restore_base_style()
@@ -2621,6 +2691,7 @@ namespace litehtml
         m_style_charged  = 0;
         refund_splices();      // Telegram (VENDOR.md edit 21)
         note_reads_var(false); // Telegram (VENDOR.md edit 17): the next compute says again
+        m_counter_changes = 0;
         m_style_base     = style();
         m_has_style_base = false;
         m_used_styles.clear();
@@ -2628,6 +2699,7 @@ namespace litehtml
 
     void litehtml::html_tag::refresh_styles()
     {
+        selector_budget budget;
         m_has_style_base = false;
         for(auto& el : m_children)
         {
@@ -2643,6 +2715,7 @@ namespace litehtml
         doc->style_refund(m_style_charged);
         m_style_charged = 0;
         refund_splices();
+        m_counter_changes = 0;
 
         for(auto& usel : m_used_styles)
         {

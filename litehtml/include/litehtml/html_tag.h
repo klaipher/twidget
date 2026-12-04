@@ -17,6 +17,15 @@ namespace litehtml
     // space makes it a name no DOM attribute can have, so only the host sets it.
     constexpr const char* animated_style_attribute = "animated style";
 
+    // Everything matched while one of these lives shares a single budget of selector steps.
+    struct selector_budget
+    {
+        selector_budget();
+        ~selector_budget();
+        selector_budget(const selector_budget&)            = delete;
+        selector_budget& operator=(const selector_budget&) = delete;
+    };
+
     class html_tag : public element
     {
         friend class elements_iterator;
@@ -45,6 +54,7 @@ namespace litehtml
         // the budget's epoch then (a full refresh charges from zero, so an earlier charge is not given back).
         mutable size_t         m_inherited_charged = 0;
         mutable uint32_t       m_inherited_epoch   = 0;
+        int                    m_counter_changes = 0;
         bool m_anonymous_style = false;
         mutable bool m_reads_var = false; // Telegram (VENDOR.md edit 17)
         void note_reads_var(bool reads) const;
@@ -358,7 +368,7 @@ namespace litehtml
         void map_to_dimension_property_ignoring_zero(string_id prop_name, const std::string& attr_value);
 
       private:
-        void handle_counter_properties();
+        void handle_counter_properties(bool increment);
     };
 
     /************************************************************************/

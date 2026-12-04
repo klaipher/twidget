@@ -117,7 +117,8 @@ SanitizerPolicy SanitizerPolicy::standard()
     p.fragmentHrefTags = Words("use lineargradient radialgradient pattern filter textpath mpath");
     p.atRules = Words("media supports keyframes -webkit-keyframes container layer property counter-style starting-style scope page font-feature-values font-palette-values position-try charset");
 #if TARGET_OS_OSX
-    p.imageMIMETypes = Words("image/png image/jpeg image/jpg image/gif image/webp image/avif image/bmp image/x-icon image/vnd.microsoft.icon image/svg+xml");
+    // Telegram's macOS policy (33a5ff0): raster data images only, matching the widget profile.
+    p.imageMIMETypes = Words("image/png image/jpeg image/jpg image/gif image/webp");
 #else
     // Telegram's image policy (iOS): the four raster formats LoadImageFromData decodes (it checks the bytes too)
     // and SVG, which LHCreateSVGImage draws.

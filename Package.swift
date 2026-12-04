@@ -3,13 +3,21 @@
 import Foundation
 import PackageDescription
 
+let hardenedCFlags: [String] = ["-ftrivial-auto-var-init=zero", "-fstack-protector-strong", "-ftyped-memory-operations"]
+let hardenedCxxFlags: [String] = hardenedCFlags + ["-ftyped-cxx-new-delete", "-ftyped-cxx-delete"]
+let hardenedCSettings: [CSetting] = [.unsafeFlags(hardenedCFlags)]
+let hardenedCxxSettings: [CXXSetting] = [.define("_LIBCPP_HARDENING_MODE", to: "_LIBCPP_HARDENING_MODE_FAST"), .unsafeFlags(hardenedCxxFlags)]
+
 let widgetSandboxSource = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX"] ?? "../widget-sandbox"
 let widgetSandboxBranch = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX_BRANCH"] ?? "main"
 let widgetSandbox: Package.Dependency = widgetSandboxSource.contains("://") || widgetSandboxSource.hasPrefix("git@")
     ? .package(name: "WidgetSandbox", url: widgetSandboxSource, .branch(widgetSandboxBranch))
     : .package(name: "WidgetSandbox", path: widgetSandboxSource)
-let cQuickJS: Target.Dependency = .product(name: "CQuickJS", package: "WidgetSandbox")
 let widgetProtocol: Target.Dependency = .product(name: "WidgetSandboxProtocol", package: "WidgetSandbox")
+let usesHTML5Parser = ProcessInfo.processInfo.environment["TWIDGET_HTML_PARSER"] != "gumbo"
+let litehtmlDependencies: [Target.Dependency] = usesHTML5Parser ? ["LiteHTMLParser"] : []
+let litehtmlExclude: [String] = usesHTML5Parser ? ["LICENSE", "src/gumbo"] : ["LICENSE", "src/gumbo/LICENSE"]
+let litehtmlSources: [String] = usesHTML5Parser ? ["src", "html5/compat"] : ["src"]
 let optimizesDebug = !#filePath.contains("/checkouts/") && ProcessInfo.processInfo.environment["TWIDGET_DEBUG_UNOPTIMIZED"] == nil
 
 
@@ -43,9 +51,10 @@ let package = Package(
         // paths: a public headers folder would make SwiftPM wrap them in a Clang module, so it names none.
         .target(
             name: "TwidgetLitehtml",
+            dependencies: litehtmlDependencies,
             path: "litehtml",
-            exclude: ["LICENSE", "src/gumbo/LICENSE"],
-            sources: ["src"],
+            exclude: litehtmlExclude,
+            sources: litehtmlSources,
             publicHeadersPath: "no-public-headers",
             cSettings: [
                 .headerSearchPath("include"),
@@ -93,7 +102,7 @@ let package = Package(
             path: "apple/Sources/HTMLSandbox"),
         .target(
             name: "HTMLScript",
-            dependencies: ["HTMLSandbox", cQuickJS],
+            dependencies: ["HTMLSandbox"],
             path: "apple/Sources/HTMLScript",
             linkerSettings: [.linkedFramework("JavaScriptCore"), .linkedFramework("QuartzCore")]),
         .target(
@@ -117,11 +126,11 @@ let package = Package(
             linkerSettings: [.linkedFramework("CoreVideo")]),
         .testTarget(
             name: "TwidgetRendererTests",
-            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: "WidgetSandbox"), "HTMLScript", "HTMLSandbox", "LiteHTML", cQuickJS],
+            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: "WidgetSandbox"), "HTMLScript", "HTMLSandbox", "LiteHTML"],
             path: "apple/Tests/TwidgetRendererTests"),
         .testTarget(
             name: "Twidget3DSandboxTests",
-            dependencies: ["Twidget3DSandbox", "Twidget3D", "TwidgetRenderer", .product(name: "WidgetSandbox", package: "WidgetSandbox"), widgetProtocol],
+            dependencies: ["Twidget3DSandbox", "Twidget3D", "TwidgetRenderer", .product(name: "WidgetSandbox", package: "WidgetSandbox"), .product(name: "WidgetSandboxQuickJS", package: "WidgetSandbox"), widgetProtocol],
             path: "apple/Tests/Twidget3DSandboxTests"),
         .testTarget(
             name: "TwidgetIconsTests",
@@ -141,10 +150,21 @@ let package = Package(
                 .headerSearchPath("../../Sources/LiteHTML/core"),
                 .headerSearchPath("../../Sources/LiteHTML/include"),
             ],
-            linkerSettings: [.linkedFramework("XCTest")]),
+            linkerSettings: [.linkedFramework("XCTest"), .linkedFramework("QuartzCore")]),
     ],
     cxxLanguageStandard: .gnucxx17
 )
+
+// html5ever (Rust, litehtml/html5) in place of gumbo unless TWIDGET_HTML_PARSER=gumbo; its xcframework
+// is built by litehtml/html5/build-xcframework.sh, not committed.
+if usesHTML5Parser {
+    package.targets.append(.binaryTarget(name: "LiteHTMLParser", path: "litehtml/html5/LiteHTMLParser.xcframework"))
+}
+
+for target in package.targets where target.name == "TwidgetLitehtml" || target.name == "LiteHTML" {
+    target.cSettings = (target.cSettings ?? []) + hardenedCSettings
+    target.cxxSettings = (target.cxxSettings ?? []) + hardenedCxxSettings
+}
 
 if optimizesDebug {
     for target in package.targets where target.type == .regular {

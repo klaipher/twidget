@@ -1,6 +1,8 @@
 #ifndef LITEHTML_CSS_LENGTH_H
 #define LITEHTML_CSS_LENGTH_H
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include "calc_node.h"
 #include "css_tokenizer.h"
@@ -84,6 +86,12 @@ namespace litehtml
     };
 
     using length_vector = std::vector<css_length>;
+
+    // Telegram (b13025c): the longest length is 2^25 px, about what browsers lay out: sums of lengths stay finite.
+    inline float clamp_length(float px)
+    {
+        return std::isnan(px) ? 0.f : std::min(std::max(px, -33554432.f), 33554432.f);
+    }
 
     inline css_length::css_length(float val, css_units units) :
         m_value(val),
@@ -236,16 +244,16 @@ namespace litehtml
 
     inline pixel_t css_length::calc_percent(pixel_t width) const
     {
-        // Telegram (VENDOR.md edit 48).
+        // Telegram (VENDOR.md edit 48), clamped as any length (b13025c).
         if(m_is_calc)
         {
-            return calc_value(width, calc_fonts());
+            return clamp_length(calc_value(width, calc_fonts()).value());
         }
         if(!is_predefined())
         {
             if(units() == css_units_percentage)
             {
-                return width * m_value / 100.0_px;
+                return clamp_length(width.value() * m_value / 100);
             }
             return static_cast<pixel_t>(val());
         }

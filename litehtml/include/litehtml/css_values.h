@@ -41,6 +41,10 @@ namespace litehtml
 
         std::optional<int> value_index(const std::string_view& str) const
         {
+            if(str.empty())
+            {
+                return std::nullopt;
+            }
             for(std::size_t i = 0; i < size; i++)
             {
                 if(data[i] == str)

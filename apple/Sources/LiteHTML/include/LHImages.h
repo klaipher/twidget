@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 #if TARGET_OS_OSX
 + (void)registerDemoImages;
 #endif
++ (nullable NSString *)iconPNGDataURL:(NSString *)url NS_SWIFT_NAME(iconPNGDataURL(_:));
 @property (class, nonatomic) BOOL portableSymbols;
 
 @end

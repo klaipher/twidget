@@ -38,22 +38,33 @@ litehtml::el_before_after_base::el_before_after_base(const std::shared_ptr<docum
         doc->note_pseudo_element(1); // Telegram (VENDOR.md edit 19)
 }
 
-// Telegram (VENDOR.md edit 19).
+// Telegram (VENDOR.md edit 19), and the generated-content budget's share given back (Telegram a4d947b).
 litehtml::el_before_after_base::~el_before_after_base()
 {
     if(const auto doc = get_document())
+    {
         doc->note_pseudo_element(-1);
+        doc->release_generated(m_generated_boxes, m_generated_bytes);
+    }
+}
+
+// Telegram (a4d947b): each generated word, space and image takes from the document's generated-content budget.
+bool litehtml::el_before_after_base::add_generated(const element::ptr& el, size_t bytes)
+{
+    auto doc = get_document();
+    if(!doc || !doc->take_generated(bytes))
+        return false;
+    m_generated_boxes++;
+    m_generated_bytes += bytes;
+    appendChild(el);
+    return true;
 }
 
 void litehtml::el_before_after_base::add_style(const style& style)
 {
+    if(m_style.empty())
+        m_generations = 0;
     html_tag::add_style(style);
-
-    auto children = m_children;
-    m_children.clear();
-    // Telegram (VENDOR.md edit 84): the content made before stays alive, and counted, while this one is made.
-    if(const auto doc = get_document())
-        doc->note_generated_transient(int(children.size()));
 
     const auto& content_property = style.get_property(_content_);
     // Telegram (VENDOR.md edit 115): the request starts again with each content declaration (a keyword is its own).
@@ -61,7 +72,22 @@ void litehtml::el_before_after_base::add_style(const style& style)
         m_requested_content = css_values(content_property_strings).value_index(content_property.get<std::string>())
                                   ? content_property.get<std::string>()
                                   : std::string();
-    if(content_property.is<std::string>() && !content_property.get<std::string>().empty())
+    // Telegram (8ae9e40): a box is generated for eight rules of a style pass, not for every one.
+    if(!content_property.is<std::string>() || content_property.get<std::string>().empty() || m_generations >= max_generations)
+        return;
+    m_generations++;
+
+    auto         children = m_children;
+    const int    boxes    = m_generated_boxes;
+    const size_t bytes    = m_generated_bytes;
+    auto         doc      = get_document();
+    m_children.clear();
+    m_generated_boxes = 0;
+    m_generated_bytes = 0;
+    // Telegram (VENDOR.md edit 84): the content made before stays alive, and counted, while this one is made.
+    if(doc)
+        doc->note_generated_transient(int(children.size()));
+
     {
         const auto& str = content_property.get<std::string>();
         auto        idx = css_values(content_property_strings).value_index(str);
@@ -76,7 +102,8 @@ void litehtml::el_before_after_base::add_style(const style& style)
             size_t items = 0;
             for(const css_token& tok : normalize(str, f_componentize | f_remove_whitespace))
             {
-                if(items >= max_css_list)
+                // Telegram (a4d947b): and nothing once the document's generated-content budget is spent.
+                if(items >= max_css_list || !doc || doc->generated_limited())
                     break;
                 std::string url;
                 if(tok.type == STRING)
@@ -103,7 +130,12 @@ void litehtml::el_before_after_base::add_style(const style& style)
 
     if(m_children.empty())
     {
-        m_children = children;
+        m_children        = children;
+        m_generated_boxes = boxes;
+        m_generated_bytes = bytes;
+    } else if(doc)
+    {
+        doc->release_generated(boxes, bytes);
     }
 }
 
@@ -143,14 +175,16 @@ void litehtml::el_before_after_base::add_text(const std::string& txt, bool escap
                     if(doc && !doc->text_element_allowed())
                         return;
                     element::ptr el = std::make_shared<el_text>(word.c_str(), get_document());
-                    appendChild(el);
+                    if(!add_generated(el, word.size()))
+                        return;
                     word.clear();
                 }
                 if(doc && !doc->text_element_allowed())
                     return;
                 word            += chr;
                 element::ptr el  = std::make_shared<el_space>(word.c_str(), get_document());
-                appendChild(el);
+                if(!add_generated(el, word.size()))
+                    return;
                 word.clear();
             } else
             {
@@ -168,8 +202,7 @@ void litehtml::el_before_after_base::add_text(const std::string& txt, bool escap
         if(doc && !doc->text_element_allowed())
             return;
         element::ptr el = std::make_shared<el_text>(word.c_str(), get_document());
-        appendChild(el);
-        word.clear();
+        add_generated(el, word.size());
     }
 }
 
@@ -274,7 +307,8 @@ void litehtml::el_before_after_base::add_image(const std::string& url)
     el->set_attr("src", url.c_str());
     el->set_attr("style", "display:inline-block");
     el->set_tagName("img");
-    appendChild(el);
+    if(!add_generated(el, url.size()))
+        return;
     el->parse_attributes();
 }
 

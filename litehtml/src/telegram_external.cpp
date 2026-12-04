@@ -145,9 +145,9 @@ namespace litehtml
 
     bool document::external_element_allowed(int depth)
     {
-        if(depth >= max_build_depth || m_build_elements >= max_build_elements)
+        if(depth >= max_external_depth || m_build_elements >= max_build_elements)
         {
-            m_container->sanitizer_limit(depth >= max_build_depth ? "depth" : "elements");
+            m_container->sanitizer_limit(depth >= max_external_depth ? "depth" : "elements");
             m_build_limited = true;
             return false;
         }
@@ -1689,7 +1689,7 @@ namespace litehtml
             const subtree_shape shape = shape_of(subtree);
             if(shape.document_level)
                 return refuse("a document-level element");
-            if(shape.levels >= 0 && depth + 1 + shape.levels >= max_build_depth)
+            if(shape.levels >= 0 && depth + 1 + shape.levels >= max_external_depth)
                 return refuse("the depth cap");
             elements += shape.elements;
             cells += shape.cells;
@@ -3413,7 +3413,7 @@ namespace litehtml
         // The new one comes at the root's place. Its pseudo-element content follows its own sheets, which the commit
         // applies: a cap that content reaches is the caller's check after the commit.
         const subtree_shape shape = shape_of(root);
-        if(shape.levels >= max_build_depth)
+        if(shape.levels >= max_external_depth)
             return refuse("the depth cap");
         if(m_build_elements + growth.elements + shape.elements > max_build_elements)
             return refuse("the element cap");

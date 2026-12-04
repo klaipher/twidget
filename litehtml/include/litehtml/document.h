@@ -176,6 +176,9 @@ namespace litehtml
             m_generated_pieces += delta;
             note_generated_change();
         }
+        bool take_generated(size_t bytes);
+        void release_generated(int boxes, size_t bytes);
+        bool generated_limited() const { return m_generated_limited; }
         std::unordered_set<const element*> skip_paint;
         std::unordered_set<const element*> skip_background_images;
         const element* bare_effects = nullptr;
@@ -226,6 +229,9 @@ namespace litehtml
         // out so far, and it lays out nothing again: layout_exhausted() tells the embedder to stop it.
         // 0, the default, lays out without a limit.
         void     set_layout_budget(uint64_t boxes) { m_layout_budget = boxes; }
+        // Levels of elements built from parsed markup, <html> the first: layout and painting recurse per level, 1.7 KB of
+        // stack each at most (Telegram 7b0e021; the core renderer's serialiser writes no deeper).
+        static constexpr int max_build_depth = 128;
         bool     layout_exhausted() const { return m_layout_exhausted; }
         uint64_t layout_spent() const { return m_layout_spent; }
         void     note_layout_hit() { s_layout_hits.fetch_add(1, std::memory_order_relaxed); }
@@ -276,7 +282,7 @@ namespace litehtml
         document_container*                     m_container;
         fonts_map                               m_fonts;
         css_text::vector                        m_css;
-        litehtml::css                           m_styles;
+        litehtml::css                           m_styles{1};
         litehtml::web_color                     m_def_color;
         litehtml::css                           m_master_css;
 
@@ -286,7 +292,7 @@ namespace litehtml
         const litehtml::css& author_css() const { return m_styles; } // Telegram (VENDOR.md edit 79)
 
       private:
-        litehtml::css                           m_user_css;
+        litehtml::css                           m_user_css{2};
         litehtml::size                          m_size;
         position::vector                        m_fixed_boxes;
         std::shared_ptr<element>                m_over_element;
@@ -575,12 +581,17 @@ namespace litehtml
         // after its own change; the commit matches again one a later such change followed.
         std::vector<std::pair<std::shared_ptr<element>, uint64_t>> m_patch_set_matched;
         uint64_t                                m_patch_reaching_changes = 0;
-        static constexpr int                    max_build_depth    = 256;
         static constexpr int                    max_build_elements = 20000;
         static constexpr int                    max_table_cells    = 200000;
         int                                     m_table_cells      = 0;
         bool                                    m_table_limited    = false;
         bool                                    m_table_quiet      = false; // Telegram (VENDOR.md edit 84)
+        static constexpr int                    max_generated_boxes = 20000;
+        static constexpr size_t                 max_generated_box   = 32 * 1024;
+        static constexpr size_t                 max_generated_bytes = 1024 * 1024;
+        int                                     m_generated_boxes   = 0;
+        size_t                                  m_generated_bytes   = 0;
+        bool                                    m_generated_limited = false;
         std::unordered_map<const void*, std::vector<std::shared_ptr<element>>> m_node_elements;
         std::string                             m_master_styles;
         mutable uint32_t                        m_paint_generation = 1;
@@ -789,7 +800,7 @@ namespace litehtml
         // text_element_allowed() first; at the cap it stops and answers false. `pieces` gets every piece appended.
         bool append_text(const std::shared_ptr<element>& parent, const char* text, std::vector<std::shared_ptr<element>>& pieces);
         // create_node's cap check (document.cpp:2586) for a builder outside create_node. `depth` is the new element's
-        // nesting depth as m_build_depth counts it (0 at the root). Answers false when depth >= max_build_depth or the
+        // nesting depth as m_build_depth counts it (0 at the root). Answers false when depth >= max_external_depth or the
         // document already holds max_build_elements built elements, calling sanitizer_limit("depth") or ("elements") as
         // create_node does; a true answer counts the element.
         bool external_element_allowed(int depth);
@@ -1060,8 +1071,9 @@ namespace litehtml
             int cells    = 0;
         };
         // The depth external_element_allowed caps (an element at this depth or deeper is not built); a caller building a
-        // subtree for insert_subtree stops there.
-        static constexpr int max_external_depth = max_build_depth;
+        // subtree for insert_subtree stops there. 256, as Telegram-iOS builds its external DOM (WidgetRuntime's ParseLimits
+        // maxDepth); a document built from parsed markup stops at max_build_depth (128) instead.
+        static constexpr int max_external_depth = 256;
         // The elements external_element_allowed counts (each one a build creates, linked or not) before it refuses.
         static constexpr int max_external_elements = max_build_elements;
         // Inserts a subtree the caller built with create_element, insert_child and append_text or make_text_pieces (detached:
@@ -1103,7 +1115,7 @@ namespace litehtml
         // subtree added (it is true, or the subtree has an element a ::before/::after content rule names by tag) while the
         // text-piece or pseudo-element cap has been reached, since a fresh build gives the pieces to content in tree order,
         // or a form control's parts' content (part_content_possible(), or a control in the subtree while an lh-* or `*`
-        // content rule exists); and the caps: an element at max_build_depth or deeper, max_build_elements, the text pieces (counted logically: alive,
+        // content rule exists); and the caps: an element at max_external_depth or deeper, max_build_elements, the text pieces (counted logically: alive,
         // less the session's released and `pending`'s), and max_table_cells. A subtree that is not detached, and an index
         // past the end, are refused too.
         bool can_insert_subtree(const std::shared_ptr<element>& parent, size_t index, const std::shared_ptr<element>& subtree,

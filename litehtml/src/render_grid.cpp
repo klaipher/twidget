@@ -2,6 +2,8 @@
 #include "render_grid.h"
 #include "html_tag.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 namespace
 {
@@ -82,9 +84,9 @@ namespace
             pixel_t room        = available - fixed - (fixed_count > 0 ? gap * pixel_t(fixed_count) : 0_px) + gap;
             if(step > 0_px && room > 0_px)
             {
-                count = static_cast<int>(std::floor((room / step).value()));
+                count = static_cast<int>(std::min(std::floor((room / step).value()), 1000.f));
             }
-            count = std::max(1, std::min(count, 1000));
+            count = std::max(1, std::min(count, 1000 / static_cast<int>(list.repeat.size())));
         }
         for(size_t i = 0; i <= list.tracks.size(); i++)
         {
@@ -148,6 +150,8 @@ namespace
     {
         std::vector<std::vector<bool>> m_rows;
         int                            m_cols;
+        // Cells that placement may still examine or mark: past it items stack in rows of their own.
+        int64_t                        m_budget = 200000;
 
       public:
         explicit occupancy(int cols) :
@@ -157,18 +161,17 @@ namespace
 
         int rows() const { return static_cast<int>(m_rows.size()); }
 
-        bool fits(int row, int col, int row_span, int col_span) const
+        bool spent() const { return m_budget <= 0; }
+
+        bool fits(int row, int col, int row_span, int col_span)
         {
             if(col < 0 || col + col_span > m_cols)
             {
                 return false;
             }
-            for(int r = row; r < row + row_span; r++)
+            for(int r = row; r < row + row_span && r < rows(); r++)
             {
-                if(r >= rows())
-                {
-                    continue;
-                }
+                m_budget -= col_span;
                 for(int c = col; c < col + col_span; c++)
                 {
                     if(m_rows[r][c])
@@ -182,6 +185,11 @@ namespace
 
         void mark(int row, int col, int row_span, int col_span)
         {
+            m_budget -= static_cast<int64_t>(row_span) * col_span;
+            if(spent())
+            {
+                return;
+            }
             while(rows() < row + row_span)
             {
                 m_rows.emplace_back(m_cols, false);
@@ -199,8 +207,13 @@ namespace
     void place_cells(std::vector<grid_cell>& cells, int cols)
     {
         occupancy grid(cols);
+        int       bottom = 0;
         for(auto& cell : cells)
         {
+            if(cell.row >= 0)
+            {
+                bottom = std::max(bottom, cell.row + cell.row_span);
+            }
             if(cell.row >= 0 && cell.col >= 0)
             {
                 grid.mark(cell.row, cell.col, cell.row_span, cell.col_span);
@@ -211,7 +224,8 @@ namespace
             if(cell.row >= 0 && cell.col < 0)
             {
                 int col = 0;
-                while(col + cell.col_span <= cols && !grid.fits(cell.row, col, cell.row_span, cell.col_span))
+                while(!grid.spent() && col + cell.col_span <= cols &&
+                      !grid.fits(cell.row, col, cell.row_span, cell.col_span))
                 {
                     col++;
                 }
@@ -227,13 +241,20 @@ namespace
             {
                 continue;
             }
+            if(grid.spent())
+            {
+                cell.row      = bottom++;
+                cell.row_span = 1;
+                cell.col      = std::max(cell.col, 0);
+                continue;
+            }
             if(cell.col >= 0)
             {
                 if(cell.col < cursor_col)
                 {
                     cursor_row++;
                 }
-                while(!grid.fits(cursor_row, cell.col, cell.row_span, cell.col_span))
+                while(!grid.spent() && !grid.fits(cursor_row, cell.col, cell.row_span, cell.col_span))
                 {
                     cursor_row++;
                 }
@@ -248,7 +269,7 @@ namespace
                         cursor_col = 0;
                         cursor_row++;
                     }
-                    if(grid.fits(cursor_row, cursor_col, cell.row_span, cell.col_span))
+                    if(grid.spent() || grid.fits(cursor_row, cursor_col, cell.row_span, cell.col_span))
                     {
                         break;
                     }
@@ -258,6 +279,7 @@ namespace
                 cell.col    = cursor_col;
                 cursor_col += cell.col_span;
             }
+            bottom = std::max(bottom, cell.row + cell.row_span);
             grid.mark(cell.row, cell.col, cell.row_span, cell.col_span);
         }
     }
@@ -646,11 +668,18 @@ litehtml::rendered_width litehtml::render_item_grid::_render_content(pixel_t x, 
             cell.max_content = cell.min_content = cell.el->width();
         } else
         {
+            // A replaced element with a percentage width has no intrinsic minimum (CSS Sizing 5.2.2).
+            if(cell.el->src_el()->is_replaced() && !width.is_predefined())
+            {
+                cell.min_content = 0_px;
+            } else
+            {
+                cell.min_content =
+                    cell.el->render(0_px, 0_px, item_size.new_width(0_px, containing_block_context::size_mode_content), fmt_ctx).min_width;
+            }
             auto measured =
                 cell.el->render(0_px, 0_px, item_size.new_width(available, containing_block_context::size_mode_content), fmt_ctx);
             cell.max_content = measured.natural_width;
-            // A replaced element with a % width compresses to nothing (css-sizing 5.2.2): its % is of the area.
-            cell.min_content = cell.el->src_el()->is_replaced() && !width.is_predefined() ? 0_px : measured.min_width;
         }
         const auto& minimum = cell.el->css().get_min_width();
         cell.auto_min = minimum.is_predefined();

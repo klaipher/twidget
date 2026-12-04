@@ -64,6 +64,8 @@ namespace litehtml
         // UAX #9 implementation of its own (macOS LHContainer, TwidgetCore) returns true; the default keeps upstream's
         // logical order, which iOS WidgetRuntime, answering bidi_levels itself, relies on.
         virtual bool reorder_bidi_by_first_strong_character() const { return false; }
+        // el_text may owe its width until it is read, so that a container measures many at once.
+        virtual bool               measures_text_later() const { return false; }
         virtual void               draw_text(litehtml::uint_ptr hdc, const char* text, litehtml::uint_ptr hFont,
                                              litehtml::web_color color, const litehtml::position& pos)              = 0;
         // Nanogram fork: word-spacing on every word separator (U+0020 and U+00A0, CSS Text 3 §8.1), preserved spaces

@@ -212,6 +212,8 @@ namespace litehtml
         // Telegram (VENDOR.md edit 74): the cells add_cell was granted against max_table_cells.
         int m_cells_taken = 0;
 
+        void limit_columns();
+
       public:
         int           cells_taken() const { return m_cells_taken; }
         void          clear();

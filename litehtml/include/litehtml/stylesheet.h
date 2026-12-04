@@ -74,6 +74,12 @@ namespace litehtml
       public:
         void set_layered_origins(bool value) { m_layered_origins = value; } // Telegram (VENDOR.md edit 41)
 
+        // `sheet` numbers the document's sheets: 0 the master CSS, 1 the document's own, 2 the user's.
+        explicit css(int sheet = 0) :
+            m_sheet(sheet)
+        {
+        }
+
         const css_selector::vector& selectors() const
         {
             return m_selectors;
@@ -86,6 +92,8 @@ namespace litehtml
         void                        end_sheet() { m_sheet_ends.push_back(static_cast<int>(m_parsed.size())); }
         // Telegram (VENDOR.md edits 79, 81): selectors replaced in place, in both orders, each by the one `with` maps it to
         // (an environment change's re-parse, a sheet change keeping a sheet's rules).
+        // The replacement takes the place (sheet and order) of the selector it stands for, so that css_selector::place()
+        // stays unique in the sheet (Telegram d50fee0 keys style sharing and paint signatures by it).
         void replace_selectors(const std::unordered_map<const css_selector*, css_selector::ptr>& with)
         {
             for(css_selector::vector* list : {&m_selectors, &m_parsed})
@@ -94,7 +102,11 @@ namespace litehtml
                 {
                     auto found = with.find(selector.get());
                     if(found != with.end())
-                        selector = found->second;
+                    {
+                        found->second->m_order = selector->m_order;
+                        found->second->m_sheet = selector->m_sheet;
+                        selector               = found->second;
+                    }
                 }
             }
         }
@@ -111,12 +123,15 @@ namespace litehtml
         void parse_import_rule(const raw_rule::ptr& rule, const std::string& baseurl,
                                const std::shared_ptr<document>& doc, const media_query_list_list::ptr& media);
         void add_selector(const css_selector::ptr& selector);
+
+        int m_sheet = 0; // which of the document's sheets this is (Telegram d50fee0)
     };
 
     inline void css::add_selector(const css_selector::ptr& selector)
     {
         selector->m_order = static_cast<int>(m_selectors.size());
         selector->m_layer = m_layer; // Telegram (VENDOR.md edit 41)
+        selector->m_sheet = m_sheet; // Telegram (d50fee0)
         m_selectors.push_back(selector);
         m_parsed.push_back(selector); // Telegram (VENDOR.md edit 81)
     }

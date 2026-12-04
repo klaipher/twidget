@@ -1,5 +1,6 @@
 #include "html.h"
 #include "html_microsyntaxes.h"
+#include "c_locale.h"
 #include "el_image.h"
 #include "render_image.h"
 #include "document_container.h"
@@ -16,12 +17,13 @@ void litehtml::el_image::get_content_size(size& sz, pixel_t /*max_width*/)
 {
     if(tag() == _canvas_)
     {
-        // A canvas takes its intrinsic size from its width and height attributes (default 300x150). The
-        // Swift renderer keeps them. The core renderer strips them and gives a tw-canvas: source that
-        // carries the drawn size, so a canvas with neither attribute but a source asks the container.
+        // A canvas takes its intrinsic size from its width and height attributes (default 300x150); the Swift renderer
+        // keeps them. A tw-canvas: source (the core renderer's) carries the drawn size, so it asks the container
+        // (Telegram's rule), and so does a canvas with neither attribute but a source: iOS WidgetRuntime drops both
+        // attributes and gives a twcanvas: source naming the bitmap's size.
         const char* w = get_attr("width");
         const char* h = get_attr("height");
-        if(!w && !h && !m_src.empty())
+        if(m_src.rfind("tw-canvas:", 0) == 0 || (!w && !h && !m_src.empty()))
         {
             get_document()->container()->get_image_size(m_src.c_str(), nullptr, sz);
             return;
@@ -55,8 +57,6 @@ void litehtml::el_image::parse_attributes()
     m_src    = get_attr("src", "");
     m_loaded = false;
 
-    // A canvas's width and height are its bitmap size, not presentation hints: they must not become a
-    // fixed CSS size, or a responsive canvas (width:100%) would keep its bitmap height.
     if(tag() == _canvas_)
     {
         return;

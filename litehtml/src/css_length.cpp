@@ -34,8 +34,7 @@ namespace litehtml
             {
                 return false;
             }
-            m_predef        = idx.value();
-            m_is_predefined = true;
+            predef(idx.value());
             return true;
         }
         if(token.type == DIMENSION)
@@ -52,9 +51,7 @@ namespace litehtml
                 return false;
             }
 
-            m_value         = token.n.number;
-            m_units         = static_cast<css_units>(idx.value());
-            m_is_predefined = false;
+            set_value(token.n.number, static_cast<css_units>(idx.value()));
             return true;
         }
         if(token.type == PERCENTAGE)
@@ -64,9 +61,7 @@ namespace litehtml
                 return false;
             }
 
-            m_value         = token.n.number;
-            m_units         = css_units_percentage;
-            m_is_predefined = false;
+            set_value(token.n.number, css_units_percentage);
             return true;
         }
         if(token.type == NUMBER)
@@ -86,9 +81,7 @@ namespace litehtml
                 return false;
             }
 
-            m_value         = token.n.number;
-            m_units         = css_units_none;
-            m_is_predefined = false;
+            set_value(token.n.number, css_units_none);
             return true;
         }
         return false;

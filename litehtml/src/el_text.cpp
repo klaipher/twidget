@@ -58,7 +58,17 @@ litehtml::el_text::~el_text()
 
 void litehtml::el_text::get_content_size(size& sz, pixel_t /*max_width*/)
 {
+    measure_width();
     sz = m_size;
+}
+
+void litehtml::el_text::measure_width()
+{
+    if(!m_width_owed)
+        return;
+    m_width_owed     = false;
+    m_measured_width = get_document()->container()->text_width(display_text().c_str(), m_measured_font); // edit 32.3
+    m_size.width     = m_measured_width + m_spacing_width;
 }
 
 void litehtml::el_text::get_text(std::string& text) const
@@ -116,6 +126,7 @@ void litehtml::el_text::set_text(const std::string& text)
     m_draw_spaces     = true;
     m_size            = size();
     m_measured_font   = 0;
+    m_width_owed      = false;
     m_breaker.reset();
     mark_layout_dirty();
     css_w()           = css_properties();
@@ -195,6 +206,7 @@ void litehtml::el_text::compute_styles(bool /*recursive*/)
         m_size.height      = 0;
         m_size.width       = 0;
         m_measured_font    = 0;
+        m_width_owed       = false;
     } else
     {
         m_size.height = fm.height;
@@ -202,22 +214,27 @@ void litehtml::el_text::compute_styles(bool /*recursive*/)
         if(m_measured_font != font || m_measured_transform != transform)
         {
             m_breaker.reset();
-            m_size.width = get_document()->container()->text_width(
-                m_use_transformed ? m_transformed_text.c_str() : m_text.c_str(), font);
             m_measured_font      = font;
             m_measured_transform = transform;
-            m_measured_width     = m_size.width; // Telegram (VENDOR.md edit 32.3)
+            // Telegram (d533840): measured now, or by whatever reads its size first when the container measures
+            // a layout's texts in one request (measures_text_later).
+            m_width_owed         = true;
         }
-        // Telegram (VENDOR.md edit 32.3): word-spacing widens each space.
+        // Telegram (VENDOR.md edit 32.3): word-spacing widens each space, on top of the measured width.
+        m_spacing_width = 0_px;
         if(is_white_space() && el_parent)
         {
-            m_size.width = m_measured_width + el_parent->css().get_word_spacing();
+            m_spacing_width = el_parent->css().get_word_spacing();
         } else if(el_parent && get_document()->container()->word_spacing_on_every_separator())
         {
             // Nanogram fork: a host that asks for it also widens preserved spaces (white-space: pre and
             // pre-wrap) and the no-break spaces inside a word, as it draws them (draw_spaced_text).
-            m_size.width = m_measured_width + el_parent->css().get_word_spacing() * word_separators(m_text);
+            m_spacing_width = el_parent->css().get_word_spacing() * word_separators(m_text);
         }
+        if(!m_width_owed)
+            m_size.width = m_measured_width + m_spacing_width;
+        else if(!get_document()->container()->measures_text_later())
+            measure_width();
     }
     m_draw_spaces = fm.draw_spaces;
 }
@@ -227,6 +244,18 @@ std::shared_ptr<litehtml::text_breaker> litehtml::el_text::breaker()
     if(!m_breaker)
         m_breaker = doc_ptr()->container()->create_text_breaker(display_text(), css().get_font());
     return m_breaker;
+}
+
+bool litehtml::el_text::breaks_in_line() const
+{
+    return !is_space() && !is_break() && css().get_wrapping() != overflow_wrap_normal &&
+           !is_one_of(css().get_white_space(), white_space_nowrap, white_space_pre);
+}
+
+bool litehtml::el_text::breaks_at_narrowest() const
+{
+    return css().get_wrapping() == overflow_wrap_anywhere && !is_one_of(css().get_white_space(), white_space_pre, white_space_nowrap) &&
+           !is_white_space();
 }
 
 void litehtml::el_text::draw(uint_ptr hdc, pixel_t x, pixel_t y, const position* clip,

@@ -20,6 +20,7 @@
 
 // nullptr when its raster would take more than maxPixelBytes (4 bytes a pixel), decided before it is drawn.
 CGImageRef LHCreateSVGImage(const std::string& markup, CGSize* size, size_t maxPixelBytes = ~size_t(0));
+NSString* LHIconPNGDataURL(NSString* url);
 bool       LHRenderingSVGImage(void);
 
 #ifdef __OBJC__

@@ -11,7 +11,7 @@ namespace litehtml
         el_before_after_base(const std::shared_ptr<document>& doc, bool before);
 
         void add_style(const style& style) override;
-        ~el_before_after_base() override; // Telegram (VENDOR.md edit 19)
+        ~el_before_after_base() override; // Telegram (VENDOR.md edit 19; a4d947b)
         // Telegram (VENDOR.md edit 78): whether its content holds counter() or counters().
         bool reads_counters() const { return m_reads_counters; }
         // Telegram (VENDOR.md edit 115): what its last content declaration asked for, before a cap cut it: each text
@@ -33,6 +33,13 @@ namespace litehtml
         /// open-quote / close-quote: a mark from the inherited `quotes`, the pair chosen by how many <q> enclose this one.
         void               add_quote(bool open);
         static std::string convert_escape(const char* txt);
+        // Telegram (a4d947b, 8ae9e40): the generated-content budget, and at most eight generations a style pass.
+        bool               add_generated(const element::ptr& el, size_t bytes);
+
+        static constexpr int max_generations = 8;
+        int    m_generations     = 0;
+        int    m_generated_boxes = 0;
+        size_t m_generated_bytes = 0;
     };
 
     class el_before : public el_before_after_base

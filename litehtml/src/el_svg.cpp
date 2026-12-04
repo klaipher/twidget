@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cctype>
 #include "html.h"
+#include "c_locale.h"
 #include "el_svg.h"
 #include "render_item.h"
 #include "render_image.h"
@@ -88,7 +89,7 @@ namespace litehtml
                     }
                 }
             }
-            value = std::strtof(std::string(start, p).c_str(), nullptr);
+            value = c_strtof(std::string(start, p).c_str(), nullptr);
             s     = p;
             return true;
         }
@@ -234,6 +235,11 @@ namespace litehtml
                 };
                 float theta1 = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
                 float dtheta = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+                if(!std::isfinite(theta1) || !std::isfinite(dtheta))
+                {
+                    line(x2, y2);
+                    return;
+                }
                 if(!sweep && dtheta > 0)
                 {
                     dtheta -= 2 * pi;
@@ -595,24 +601,34 @@ namespace litehtml
 
         // Telegram (VENDOR.md edit 58): the <use> instances being drawn on this thread, innermost last, each its target
         // and the use. An instance inherits from its use (SVG 2 §5.6.3), so above a target the inheritance walk goes on
-        // at the use, not at the target's own parent. Thread-local: tiles are drawn in parallel.
-        thread_local std::vector<std::pair<const element*, element::ptr>> t_use_instances;
+        // at the use, not at the target's own parent. Thread-local: tiles are drawn in parallel. Function-local, so it
+        // is never built by the TLS callback of a new thread (Telegram 9af7d02).
+        std::vector<std::pair<const element*, element::ptr>>& use_instances()
+        {
+            thread_local std::vector<std::pair<const element*, element::ptr>> instances;
+            return instances;
+        }
 
-        // Holds one instance on t_use_instances for its scope, so a throw while it is drawn cannot leave it there.
+        // Holds one instance on use_instances() for its scope, so a throw while it is drawn cannot leave it there.
         struct use_instance_scope
         {
-            use_instance_scope(const element* target, const element::ptr& use) { t_use_instances.emplace_back(target, use); }
-            ~use_instance_scope() { t_use_instances.pop_back(); }
+            use_instance_scope(const element* target, const element::ptr& use) { use_instances().emplace_back(target, use); }
+            ~use_instance_scope() { use_instances().pop_back(); }
             use_instance_scope(const use_instance_scope&)            = delete;
             use_instance_scope& operator=(const use_instance_scope&) = delete;
         };
 
-        element::ptr svg_inheritance_parent(const element::ptr& el)
+        // Each instance is left once on the way up, so mutually referencing <use> targets never loop (Telegram 3abfc88).
+        element::ptr svg_inheritance_parent(const element::ptr& el, size_t& instances_above)
         {
-            for(auto it = t_use_instances.rbegin(); it != t_use_instances.rend(); ++it)
+            const auto& instances = use_instances();
+            for(size_t i = std::min(instances_above, instances.size()); i-- > 0;)
             {
-                if(it->first == el.get())
-                    return it->second;
+                if(instances[i].first == el.get())
+                {
+                    instances_above = i;
+                    return instances[i].second;
+                }
             }
             return el->parent();
         }
@@ -621,14 +637,16 @@ namespace litehtml
         // that declares color, else the use's own computed colour (inherited in the use's real context).
         web_color svg_current_color(const element::ptr& el)
         {
-            if(t_use_instances.empty())
+            const auto& instances = use_instances();
+            if(instances.empty())
                 return el->css().get_color();
-            for(element::ptr cur = el; cur; cur = svg_inheritance_parent(cur))
+            size_t instances_above = instances.size(); // Telegram (3abfc88)
+            for(element::ptr cur = el; cur; cur = svg_inheritance_parent(cur, instances_above))
             {
                 const auto* tag = dynamic_cast<const html_tag*>(cur.get());
                 if(tag && tag->has_own_property(_color_))
                     return cur->css().get_color();
-                for(const auto& instance : t_use_instances)
+                for(const auto& instance : instances)
                 {
                     if(instance.second == cur)
                         return cur->css().get_color();
@@ -642,7 +660,8 @@ namespace litehtml
 #if 0
             for(element::ptr cur = el; cur; cur = cur->parent())
 #else
-            for(element::ptr cur = el; cur; cur = svg_inheritance_parent(cur)) // Telegram (VENDOR.md edit 58)
+            size_t instances_above = use_instances().size(); // Telegram (3abfc88)
+            for(element::ptr cur = el; cur; cur = svg_inheritance_parent(cur, instances_above)) // Telegram (VENDOR.md edit 58)
 #endif
             {
                 if(const auto* tag = dynamic_cast<const html_tag*>(cur.get()))
@@ -765,6 +784,18 @@ namespace litehtml
             return {};
         }
 
+        bool svg_reference_id(const std::string& id)
+        {
+            if(id.empty() || id.size() > 128)
+                return false;
+            for(char ch : id)
+            {
+                if(!std::isalnum(static_cast<unsigned char>(ch)) && ch != '-' && ch != '_' && static_cast<unsigned char>(ch) < 0x80)
+                    return false;
+            }
+            return true;
+        }
+
         float gradient_coordinate(const element::ptr& el, const char* name, float def)
         {
             const char* value = el->get_attr(name);
@@ -781,17 +812,14 @@ namespace litehtml
                                 float opacity, document_container* container)
         {
             std::string id = svg_url_id(svg_property(el, name, true));
-            if(id.empty() || id.size() > 128)
+            if(!svg_reference_id(id))
                 return false;
-            for(char ch : id)
-            {
-                if(!std::isalnum(static_cast<unsigned char>(ch)) && ch != '-' && ch != '_')
-                    return false;
-            }
             auto doc = el->get_document();
             if(!doc || !doc->root())
                 return false;
-            element::ptr target = doc->root()->select_one("#" + id);
+            // By id from the document's id map, as a <use> finds its target (a4f5391), not a walk of the whole document
+            // per paint through select_one() (Telegram 6f02c97 fixed the same look-up with a per-painter cache).
+            element::ptr target = doc->svg_element_by_id(id);
             if(!target)
                 return false;
             std::string tag = lowcase(target->get_tagName());
@@ -1413,7 +1441,7 @@ namespace litehtml
                     float opacity = child->css().get_opacity();
                     if(const char* attr = child->get_attr("opacity"))
                     {
-                        opacity *= std::max(0.f, std::min(1.f, std::strtof(attr, nullptr)));
+                        opacity *= std::max(0.f, std::min(1.f, c_strtof(attr, nullptr)));
                     }
                     paint_group group;
                     const auto tag = std::dynamic_pointer_cast<html_tag>(child);
