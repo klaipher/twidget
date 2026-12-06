@@ -2,7 +2,8 @@
 
 Upstream: https://github.com/TelegramMessenger/twidget. Base: 4e91abb (telegram-macos 13.3's pin: the macOS
 html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d72, the macOS branch cc044e7 and
-7249ce7). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
+7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
+pin; see below). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
 ### Swift renderer (from the macOS app's branch)
 - Since the merge of Telegram's 4e91abb this is Telegram's own code: the Swift renderer and its tests equal 4e91abb's
@@ -210,7 +211,31 @@ html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d
   pass (1,747 cases, 31 expected failures). `cargo test` in `litehtml/html5`: 27 tests pass. Apple layer syntax-checked
   for macOS and iOS.
 
+### Telegram-Android 13.4.4's core renderer fixes (Telegram's `bot-profile` line, 21f54c1)
+- What: released Telegram-Android 13.4.4 pins Telegram's twidget 21f54c1, three commits on top of 7249ce7 (which this
+  branch already has). Two are cherry-picked as Telegram has them (`-x`): d6eabf2, the bot's profile page in the core
+  renderer (the host's `surface` and `deviceSafeArea` messages, `--tg-safe-area-inset-*`, `--tg-viewport-height`, no
+  cap on a page's content safe area and no corners there, a page's height between its viewport and 4000 px), and
+  3b6c9b1, a scripted layer keeps the overflow clip it moves under (Telegram's main has the same patch as 78145f8;
+  3b6c9b1 is the one taken, as it sits on d6eabf2).
+- Reconciled: 21f54c1 bounds a widget's image URLs to 1024 and 4 MiB of their bytes. This branch already had the same
+  rule from db79e8d (Telegram's macOS line, 4096 URLs and 32 MiB): a URL past either bound is neither loaded nor kept,
+  an `<img>` gets its error event, one violation reports it, and a canvas's `tw-canvas:` source is not counted. The
+  fork's mechanism (canvas sources of sizes no longer held are also erased) stays, with Telegram's tighter numbers.
+  Differences left: the violation text is the fork's ("image limit: N sources, M bytes"; Telegram's says "image limit:
+  more than 1024 images or 4194304 bytes of their URLs"); both start with "image limit", which is what the tests read.
+  The Rust port (`rust/crates/document`, not used by our apps) keeps 4096 and 32 MiB, as Telegram's own port does.
+- Trade-off: a widget that names more than 1024 distinct image URLs over its life (a long gallery of different `data:`
+  images, an `<img>` whose source a script changes to a new URL each time) shows broken images past the 1024th, where it
+  showed up to 4096 before. This is Telegram's choice for its released Android app and is taken for safety.
+- Tests: `tests/core_tests.cpp` has d6eabf2's profile-page checks and 3b6c9b1's clip check as Telegram has them, the
+  fork's bound test with the new numbers (1024 of 1100 load; 4 of 5 one-megabyte URLs) and Telegram's 21f54c1 check (an
+  `<img>` given 1500 new sources: 1024 reach the backend, 476 fail, one violation).
+- Checked: the picks applied without conflicts; `clang++ -fsyntax-only` of the three changed C++ files. Not run yet:
+  `core_tests`.
+
 ### Build and test steps still owed
+- All: `core_tests` for the Telegram-Android 13.4.4 picks (profile page, scripted-layer clip, image bound).
 - iOS: the combined iOS build, the 10 twidget/gumbo cc_tests, TwidgetRenderingTests, FidelityRenderTests, WidgetRuntime tests.
 - macOS: the Mac app build; apple/Tests (V030LayoutTests, CanvasSizingTests, WidgetSafeAreaTests, WidgetPaintPolicyTests).
 - Android: `ng check` with the widget corpus; `core/` tests; the CMake globs now compile `telegram_external.cpp` and

@@ -4,6 +4,26 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- **Core renderer fixes from Telegram-Android 13.4.4** (its twidget pin is Telegram's 21f54c1 on branch `bot-profile`;
+  NANOGRAM-CHANGES.md has the decisions):
+  - The bot's profile page (9b8ea51, cherry-picked from d6eabf2): the core renderer reads the host's `surface` and
+    `deviceSafeArea` messages. `--tg-safe-area-inset-*` carry the device's edges (always 0px in a bubble, any finite
+    value of 0 or more on a profile page); on a page the content safe area has no cap on a side and no corners (a
+    bubble keeps 0-64 and 0-200 px); a page sets `--tg-viewport-height` and reports a height of at least its viewport
+    and at most 4000 px. The widget cannot set either layer or the viewport on the root, and the UA layer pads the
+    body by the sum of both layers.
+  - A scripted layer keeps the overflow clip it moves under (c444545, cherry-picked from 3b6c9b1; Telegram's main has
+    the same patch as 78145f8): the clip was tested against the room after the clip had cut it, so a square-cornered
+    `overflow: hidden` was dropped from every scripted layer and a column a script rolls in a one-line window showed
+    whole.
+  - A widget's images (3d18fd4, Telegram's 21f54c1 reconciled): the container keeps at most 1024 image URLs and 4 MiB
+    of URL bytes over a widget's life (was 4096 and 32 MiB). The fork's mechanism from db79e8d stays, as it already
+    did what 21f54c1 does: a URL past either bound is not loaded or kept, an `<img>` gets its error event, one
+    violation reports it, and a canvas's own `tw-canvas:` source is not counted. `tests/core_tests.cpp`: the fork's
+    bound test takes the new numbers and Telegram's own check from 21f54c1 is added.
+  - Checked: both picks applied cleanly; `clang++ -fsyntax-only` of `core/src/css.cpp`, `core/src/renderer.cpp` and
+    `tests/core_tests.cpp` (no new warnings). Not built or run yet: `core_tests`.
+
 - **Telegram's twidget 4e91abb merged** (telegram-macos 13.3.0's pin; merge commit f24c32f on branch
   `merge/telegram-macos-133`; NANOGRAM-CHANGES.md has every decision):
   - Came in: the html5ever HTML parser for the Mac (`litehtml/html5`, Rust, built into `LiteHTMLParser.xcframework` by
