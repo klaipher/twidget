@@ -562,9 +562,10 @@ constexpr size_t MAX_MEASURED_RUN = 4096;
 /// The profile's image types (widget-sandbox's PROFILE_IMAGES). The validator lets no other through, but
 /// a path around it (generated content's url(), once) must not hand a backend anything else.
 constexpr std::string_view IMAGE_TYPES[] = {"image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"};
-/// The image sources a widget names over its life, and their bytes together: past either a new one is refused, and fails as an image does.
-constexpr size_t MAX_IMAGES = 4096;
-constexpr size_t MAX_IMAGE_BYTES = 32 << 20;
+/// The image sources a widget names over its life, and the bytes of their URLs together: past either a new one is
+/// refused, and fails as an image does. A canvas's own tw-canvas: source is not counted. Telegram's bounds (21f54c1).
+constexpr size_t MAX_IMAGES = 1024;
+constexpr size_t MAX_IMAGE_BYTES = 4 << 20;
 
 /// A data: URL's media type as widget-sandbox's checkUrl reads it: the scheme in any case, around tabs,
 /// newlines and the C0 controls and spaces at its ends; trimmed and lower-cased. Empty when not a data: URL.

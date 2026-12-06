@@ -1965,6 +1965,25 @@ int main() {
         check(img("DATA:IMAGE/SVG+XML,%3Csvg%3E%3C/svg%3E") == 0 && img(" data:image/Svg+Xml ;utf8,<svg/>") == 0, "an SVG in any spelling is the placeholder, never the backend's");
         check(img("data:image/PNG;base64,AA==") == 1, "a profile type in capitals still loads");
         check(img("data:image/bmp;base64,AA==") == 0 && img("data:text/html,<b>") == 0, "a type outside the profile is refused");
+
+        // An <img> given a new source over and over: the URLs kept stay within the bound, the ones past it fail to load.
+        lb.loaded.clear();
+        Renderer many(300, 1, false, lb);
+        many.receive(parse(R"({"type":"ops","ops":[{"op":"el","id":2,"tag":"html","adopt":"html"},{"op":"el","id":3,"tag":"head","adopt":"head"},
+            {"op":"el","id":4,"tag":"body","adopt":"body"},{"op":"el","id":10,"tag":"img"},{"op":"ins","parent":4,"id":10,"before":null}]})"));
+        size_t errors = 0, violations = 0;
+        for (int i = 0; i < 1500; i++) {
+            Json op = Json::object().set("op", "attr").set("id", 10).set("name", "src").set("value", "data:image/png;base64,AA==#" + std::to_string(i));
+            Json ops = Json::array();
+            ops.push(op);
+            for (const Json& m : many.receive(Json::object().set("type", "ops").set("ops", ops))) {
+                if (m["type"].asString() == "violation") violations++;
+                if (m["type"].asString() == "event" && m["ev"]["type"].asString() == "error") errors++;
+            }
+            if (i % 100 == 0) many.paint();
+        }
+        check(lb.loaded.size() == 1024, "a widget's image URLs past the bound never reach the backend (got " + std::to_string(lb.loaded.size()) + ")");
+        check(errors == 1500 - 1024 && violations == 1, "each image past the bound fails to load, and the bound is reported once (got " + std::to_string(errors) + ", " + std::to_string(violations) + ")");
     }
 
     // ── getComputedStyle ──
@@ -4121,7 +4140,7 @@ int main() {
             Renderer r(300, 2, false, backend);
             r.receive(parse(PAGE));
             Json ops = Json::array();
-            for (int i = 0; i < 4200; i++) {
+            for (int i = 0; i < 1100; i++) {
                 ops.push(img(1000 + i, "data:image/png;base64," + std::to_string(i)));
                 ops.push(Json::object().set("op", "ins").set("parent", 4).set("id", 1000 + i).set("before", Json()));
             }
@@ -4131,13 +4150,13 @@ int main() {
                 errors += ev["type"].asString() == "error";
                 loaded += ev["type"].asString() == "load";
             }
-            check(backend.loads == 4096 && loaded == 4096 && errors == 104, "a widget's image sources: 4096 load, the rest fail as images do: " + std::to_string(backend.loads) + " loads, " + std::to_string(errors) + " errors");
+            check(backend.loads == 1024 && loaded == 1024 && errors == 76, "a widget's image sources: 1024 load, the rest fail as images do: " + std::to_string(backend.loads) + " loads, " + std::to_string(errors) + " errors");
             check(limits(out) == 1, "the image limit is reported once");
-            check(width(r, 1000) == 40 && width(r, 1000 + 4095) == 40 && width(r, 1000 + 4199) == 0, "the images loaded before the limit show, one past it is a broken image");
-            out = send(r, Json::array().push(Json::object().set("op", "attr").set("id", 1000 + 4199).set("name", "src").set("value", "data:image/png;base64,7"))
+            check(width(r, 1000) == 40 && width(r, 1000 + 1023) == 40 && width(r, 1000 + 1099) == 0, "the images loaded before the limit show, one past it is a broken image");
+            out = send(r, Json::array().push(Json::object().set("op", "attr").set("id", 1000 + 1099).set("name", "src").set("value", "data:image/png;base64,7"))
                                        .push(Json::object().set("op", "attr").set("id", 1000).set("name", "src").set("value", "data:image/png;base64,new")));
-            check(backend.loads == 4096 && limits(out) == 0, "past the limit a new source loads nothing more, without another report");
-            check(width(r, 1000 + 4199) == 40 && width(r, 1000) == 0, "a source the table holds shows wherever it is named again");
+            check(backend.loads == 1024 && limits(out) == 0, "past the limit a new source loads nothing more, without another report");
+            check(width(r, 1000 + 1099) == 40 && width(r, 1000) == 0, "a source the table holds shows wherever it is named again");
         }
         {
             Loads backend;
@@ -4145,13 +4164,13 @@ int main() {
             r.receive(parse(PAGE));
             // Detached, as `new Image()`: loaded all the same, and nothing is serialised.
             Json ops = Json::array();
-            for (int i = 0; i < 33; i++) {
+            for (int i = 0; i < 5; i++) {
                 std::string src = "data:image/png;base64," + std::to_string(10 + i);
                 src.resize(1 << 20, 'A');
                 ops.push(img(1000 + i, src));
             }
             auto out = send(r, std::move(ops));
-            check(backend.loads == 32 && limits(out) == 1, "a widget's image sources hold 32 MB together: " + std::to_string(backend.loads) + " of 33 loads of 1 MB");
+            check(backend.loads == 4 && limits(out) == 1, "a widget's image sources hold 4 MB together: " + std::to_string(backend.loads) + " of 5 loads of 1 MB");
         }
         {
             StubBackend plain;
