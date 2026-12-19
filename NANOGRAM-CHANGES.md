@@ -242,3 +242,8 @@ pin; see below). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and An
   `telegram_master_css.cpp` on every platform. After 4e91abb: `core/src/text_widths.cpp` must join the core sources.
 - macOS after 4e91abb: `core-xprojects/litehtml-parser/build.sh` builds `LiteHTMLParser.xcframework` (Rust) now that
   Package.swift names it; the Mac app's widget tests with html5ever.
+
+### Frame clock follows the host's display (macOS)
+- What: `LiteHTMLWidgetRenderer.setHostDisplay(_:)`. The frame clock (CVDisplayLink) follows the window's screen, or, when the window has none (a render server parks it off-screen), the display the host reports. Before, an off-screen window left the clock on the main display, so on a mixed-refresh setup the renderer ticked at the wrong rate.
+- Where: `apple/Sources/TwidgetRenderer/LiteHTMLWidgetRenderer.swift` (`resolveDisplay`, `setHostDisplay`, `screenChanged`). Tests: `HostDisplayTests`.
+- Upstream: no (our addition; small hunks in a Telegram file, kept minimal). The CVDisplayLink itself is unchanged.

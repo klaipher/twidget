@@ -2968,13 +2968,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     func screenChanged() {
-        guard let number = documentView.windowState.display else {
+        guard let number = Self.resolveDisplay(window: documentView.windowState.display, host: hostDisplay) else {
             return
         }
         display = number
-        if let display = display {
-            clock?.setDisplay(display)
-        }
+        clock?.setDisplay(number)
         reportSize()
         placeSurfaces()
         setNeedsRender()
@@ -3006,6 +3004,26 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     private var display: CGDirectDisplayID?
+    private var hostDisplay: CGDirectDisplayID?
+
+    /// Display the frame clock follows: the window's own screen when it has one, else the display the host reports.
+    /// A render server parks its window off-screen, where NSWindow.screen is nil, so the host's display is the only signal.
+    static func resolveDisplay(window: CGDirectDisplayID?, host: CGDirectDisplayID?) -> CGDirectDisplayID? {
+        window ?? host
+    }
+
+    /// The display the host (client process) shows this widget on. Used when the document view's window has no screen.
+    public func setHostDisplay(_ id: CGDirectDisplayID?) {
+        guard id != hostDisplay else {
+            return
+        }
+        hostDisplay = id
+        guard documentView.windowState.display == nil, let id = id else {
+            return
+        }
+        display = id
+        clock?.setDisplay(id)
+    }
 
     private var hostVisible = true
 
