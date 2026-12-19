@@ -245,5 +245,5 @@ pin; see below). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and An
 
 ### Frame clock follows the host's display (macOS)
 - What: `LiteHTMLWidgetRenderer.setHostDisplay(_:)`. The frame clock (CVDisplayLink) follows the window's screen, or, when the window has none (a render server parks it off-screen), the display the host reports. Before, an off-screen window left the clock on the main display, so on a mixed-refresh setup the renderer ticked at the wrong rate.
-- Where: `apple/Sources/TwidgetRenderer/LiteHTMLWidgetRenderer.swift` (`resolveDisplay`, `setHostDisplay`, `screenChanged`). Tests: `HostDisplayTests`.
+- Where: `apple/Sources/TwidgetRenderer/LiteHTMLWidgetRenderer.swift` (`resolveDisplay`, `setHostDisplay`, `screenChanged`). Tests: `HostDisplayTests`. `setHostDisplay` hops to the executor like the other public setters (`preparesOffscreen`, `keepsTilesWhileHidden`), so a detached executor does not race `screenChanged`/`startClock`. `screenChanged` now also runs `reportSize`, `placeSurfaces` and `setNeedsRender` in a render server (it used to return early without a screen); harmless, `reportSize` is deduplicated by key.
 - Upstream: no (our addition; small hunks in a Telegram file, kept minimal). The CVDisplayLink itself is unchanged.

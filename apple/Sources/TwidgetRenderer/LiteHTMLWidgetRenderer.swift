@@ -3006,6 +3006,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var display: CGDirectDisplayID?
     private var hostDisplay: CGDirectDisplayID?
 
+    /// The display the frame clock currently follows (read on the executor; for tests).
+    var followedDisplay: CGDirectDisplayID? {
+        return display
+    }
+
     /// Display the frame clock follows: the window's own screen when it has one, else the display the host reports.
     /// A render server parks its window off-screen, where NSWindow.screen is nil, so the host's display is the only signal.
     static func resolveDisplay(window: CGDirectDisplayID?, host: CGDirectDisplayID?) -> CGDirectDisplayID? {
@@ -3014,6 +3019,9 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
 
     /// The display the host (client process) shows this widget on. Used when the document view's window has no screen.
     public func setHostDisplay(_ id: CGDirectDisplayID?) {
+        guard isOnExecutor() else {
+            return scheduleUrgent { [weak self] in self?.setHostDisplay(id) }
+        }
         guard id != hostDisplay else {
             return
         }

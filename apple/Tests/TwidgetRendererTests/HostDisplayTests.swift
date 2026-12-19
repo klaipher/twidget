@@ -16,4 +16,31 @@ final class HostDisplayTests: XCTestCase {
     func testNoDisplayAtAll() {
         XCTAssertNil(LiteHTMLWidgetRenderer.resolveDisplay(window: nil, host: nil))
     }
+
+    func testSetHostDisplayFollowsHostWhenWindowHasNoScreen() {
+        let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
+        renderer.setHostDisplay(9)
+        XCTAssertEqual(renderer.followedDisplay, 9)
+    }
+
+    func testSetHostDisplaySameIdIsNoOp() {
+        let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
+        renderer.setHostDisplay(9)
+        renderer.setHostDisplay(9)
+        XCTAssertEqual(renderer.followedDisplay, 9)
+    }
+
+    func testNilHostDisplayKeepsLastDisplay() {
+        let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
+        renderer.setHostDisplay(9)
+        renderer.setHostDisplay(nil)
+        XCTAssertEqual(renderer.followedDisplay, 9)
+    }
+
+    func testHostDisplayChangeFollowsNewId() {
+        let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
+        renderer.setHostDisplay(9)
+        renderer.setHostDisplay(11)
+        XCTAssertEqual(renderer.followedDisplay, 11)
+    }
 }
