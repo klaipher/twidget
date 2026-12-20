@@ -4,6 +4,9 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- 2026-12-20, platform floor 26 (Nanogram owner decision): every Package.swift here declares 26 (macOS, and iOS where listed), the
+  apps' own minimum, so SwiftPM test builds compile like the app.
+
 - **Core renderer fixes from Telegram-Android 13.4.4** (its twidget pin is Telegram's 21f54c1 on branch `bot-profile`;
   NANOGRAM-CHANGES.md has the decisions):
   - The bot's profile page (9b8ea51, cherry-picked from d6eabf2): the core renderer reads the host's `surface` and

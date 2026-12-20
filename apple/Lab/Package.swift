@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LiteHTMLLab",
-    platforms: [.macOS(.v10_15)],
+    platforms: [.macOS("26.0")],
     dependencies: [
         .package(name: "twidget", path: "../.."),
     ],

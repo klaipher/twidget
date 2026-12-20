@@ -23,7 +23,7 @@ let optimizesDebug = !#filePath.contains("/checkouts/") && ProcessInfo.processIn
 
 let package = Package(
     name: "twidget",
-    platforms: [.macOS(.v10_13)],
+    platforms: [.macOS("26.0")],
     products: [
         .library(name: "LiteHTML", targets: ["LiteHTML"]),
         .library(name: "TwidgetAssets", targets: ["TwidgetAssets"]),
