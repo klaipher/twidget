@@ -4,6 +4,11 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- **Telegram's `android/rust` line merged up to fc24c4eb** (2026-12-26, r1226; Telegram-Android 13.4.6's pin, six
+  commits, no conflicts). Only `rust/` changes: the bot's profile page in the Rust renderer, a scripted layer's overflow
+  clip, filters that take their memory fallibly. The C++ and Swift renderers already carried their part (9b8ea51,
+  c444545), so iOS and the Mac build the same code as before; Android 13.4.6 builds `rust/`.
+
 - 2026-12-20, platform floor 26 (Nanogram owner decision): every Package.swift here declares 26 (macOS, and iOS where listed), the
   apps' own minimum, so SwiftPM test builds compile like the app.
 

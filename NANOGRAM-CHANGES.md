@@ -3,7 +3,7 @@
 Upstream: https://github.com/TelegramMessenger/twidget. Base: 4e91abb (telegram-macos 13.3's pin: the macOS
 html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d72, the macOS branch cc044e7 and
 7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
-pin; see below). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
+pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin, merged 2026-12-26). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
 ### Swift renderer (from the macOS app's branch)
 - Since the merge of Telegram's 4e91abb this is Telegram's own code: the Swift renderer and its tests equal 4e91abb's
