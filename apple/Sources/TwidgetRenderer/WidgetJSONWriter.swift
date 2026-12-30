@@ -92,7 +92,7 @@ struct WidgetJSONWriter {
 
     mutating func integer(_ value: Int64) {
         if value >= 0 && value < 10 {
-            bytes.append(UInt8(ascii: "0") + UInt8(value))
+            bytes.append(UInt8(ascii: "0") + UInt8(truncatingIfNeeded: value))
             return
         }
         bytes.append(contentsOf: String(value).utf8)

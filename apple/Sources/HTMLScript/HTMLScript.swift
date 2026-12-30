@@ -83,23 +83,26 @@ public final class HTMLScript: @unchecked Sendable {
     private var framePending = false
     private var needsRender = false
     private var renderScheduled = false
-    private var lastRenderTime: CFAbsoluteTime = 0
+    private var lastRenderTime: CFTimeInterval = 0
     private var handlingAction = false
     private var budget = CpuBudget(cpuLimitMs: HTMLScriptEngine.callLimit * 1000, cpuQuotaMs: 200, cpuQuotaWindowMs: 1000, cpuKillAfterMs: 0)
     private let clockOrigin = CACurrentMediaTime()
 
     public static func make(html: String) -> HTMLScript? {
+        guard let patterns = patterns else {
+            return nil
+        }
         let ns = html as NSString
-        let blocks = scriptBlockRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        let blocks = patterns.scriptBlock.matches(in: html, range: NSRange(location: 0, length: ns.length))
         if blocks.isEmpty {
             return nil
         }
         let source = blocks.map { ns.substring(with: $0.range(at: 1)) }.joined(separator: "\n")
-        let libraries = libraryRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)).lowercased() }
-        return HTMLScript(source: source, libraries: libraries, staticHTML: stripScripts(html))
+        let libraries = patterns.library.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)).lowercased() }
+        return HTMLScript(source: source, libraries: libraries, staticHTML: stripScripts(html, patterns), patterns: patterns)
     }
 
-    private init(source: String, libraries: [String], staticHTML: String) {
+    private init(source: String, libraries: [String], staticHTML: String, patterns: Patterns) {
         self.source = source
         var made: [String: any HTMLScriptLibrary] = [:]
         var order: [String] = []
@@ -112,7 +115,7 @@ public final class HTMLScript: @unchecked Sendable {
         self.libraries = made
         self.libraryOrder = order
         self.staticHTML = staticHTML.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.styles = HTMLScript.styleBlocks(self.staticHTML) as NSString
+        self.styles = HTMLScript.styleBlocks(self.staticHTML, patterns) as NSString
         self.html = self.staticHTML as NSString
         self.shared = Mutex(Shared(html: self.staticHTML))
     }
@@ -282,7 +285,7 @@ public final class HTMLScript: @unchecked Sendable {
             return nil
         }
         engine.beginCall()
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = CACurrentMediaTime()
         var result: HTMLScriptValue?
         var failure: HTMLScriptError?
         do {
@@ -292,7 +295,7 @@ public final class HTMLScript: @unchecked Sendable {
         } catch {
             failure = HTMLScriptError(.exception, "\(error)")
         }
-        let elapsed = CFAbsoluteTimeGetCurrent() - t0
+        let elapsed = CACurrentMediaTime() - t0
         let memoryBefore = engine.footprintBaseline
         let memoryAfter = elapsed > 0.002 ? HTMLScriptEngine.footprint() : 0
         budget.record(kind, cpuMs: elapsed * 1000, now: now())
@@ -320,8 +323,9 @@ public final class HTMLScript: @unchecked Sendable {
 
     private func stop(reason: String) {
         stopped = true
-        error = "Script stopped: " + reason
-        appendLog(error!, level: "error")
+        let message = "Script stopped: " + reason
+        error = message
+        appendLog(message, level: "error")
         engine.cancelTimers(for: self)
         dueTimeouts.removeAll()
         framesWanted = false
@@ -333,7 +337,7 @@ public final class HTMLScript: @unchecked Sendable {
 
     private func renderNow() {
         needsRender = false
-        lastRenderTime = CFAbsoluteTimeGetCurrent()
+        lastRenderTime = CACurrentMediaTime()
         let out = call("frame") { try context?.invoke("callRender", []) ?? .undefined }
         if case let .string(text)? = out {
             rendered = text as NSString
@@ -392,7 +396,7 @@ public final class HTMLScript: @unchecked Sendable {
             return
         }
         renderScheduled = true
-        let wait = max(0, lastRenderTime + engine.frameInterval - CFAbsoluteTimeGetCurrent())
+        let wait = max(0, lastRenderTime + engine.frameInterval - CACurrentMediaTime())
         let render: @Sendable () -> Void = { [weak self] in
             guard let self = self else {
                 return
@@ -547,20 +551,34 @@ public final class HTMLScript: @unchecked Sendable {
         shared.withLock { $0.log = lines }
     }
 
-    private static let scriptBlockRegex = try! NSRegularExpression(pattern: "<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", options: [.caseInsensitive])
-    private static let libraryRegex = try! NSRegularExpression(pattern: "<script\\b[^>]*\\bsrc\\s*=\\s*[\"']app:([a-zA-Z0-9-]+)[\"'][^>]*>", options: [.caseInsensitive])
-    private static let scriptTagRegex = try! NSRegularExpression(pattern: "</?script\\b[^>]*>", options: [.caseInsensitive])
-    private static let styleBlockRegex = try! NSRegularExpression(pattern: "<style\\b[^>]*>[\\s\\S]*?</style\\s*>", options: [.caseInsensitive])
+    /// How a message is taken apart. All or none: a message whose scripts could not be cut out is not run at all.
+    private struct Patterns {
+        let scriptBlock: NSRegularExpression
+        let library: NSRegularExpression
+        let scriptTag: NSRegularExpression
+        let styleBlock: NSRegularExpression
 
-    private static func stripScripts(_ html: String) -> String {
-        let range = NSRange(location: 0, length: (html as NSString).length)
-        let withoutBlocks = scriptBlockRegex.stringByReplacingMatches(in: html, range: range, withTemplate: "")
-        return scriptTagRegex.stringByReplacingMatches(in: withoutBlocks, range: NSRange(location: 0, length: (withoutBlocks as NSString).length), withTemplate: "")
+        init() throws {
+            scriptBlock = try NSRegularExpression(pattern: "<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", options: [.caseInsensitive])
+            library = try NSRegularExpression(pattern: "<script\\b[^>]*\\bsrc\\s*=\\s*[\"']app:([a-zA-Z0-9-]+)[\"'][^>]*>", options: [.caseInsensitive])
+            scriptTag = try NSRegularExpression(pattern: "</?script\\b[^>]*>", options: [.caseInsensitive])
+            styleBlock = try NSRegularExpression(pattern: "<style\\b[^>]*>[\\s\\S]*?</style\\s*>", options: [.caseInsensitive])
+        }
     }
 
-    private static func styleBlocks(_ html: String) -> String {
+    private static let patterns: Patterns? = {
+        return try? Patterns()
+    }()
+
+    private static func stripScripts(_ html: String, _ patterns: Patterns) -> String {
+        let range = NSRange(location: 0, length: (html as NSString).length)
+        let withoutBlocks = patterns.scriptBlock.stringByReplacingMatches(in: html, range: range, withTemplate: "")
+        return patterns.scriptTag.stringByReplacingMatches(in: withoutBlocks, range: NSRange(location: 0, length: (withoutBlocks as NSString).length), withTemplate: "")
+    }
+
+    private static func styleBlocks(_ html: String, _ patterns: Patterns) -> String {
         let ns = html as NSString
-        return styleBlockRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) + "\n" }.joined()
+        return patterns.styleBlock.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) + "\n" }.joined()
     }
 
     private static func escape(_ text: String) -> String {

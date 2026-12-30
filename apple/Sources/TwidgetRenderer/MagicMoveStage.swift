@@ -216,6 +216,7 @@ public final class MagicMoveStage {
     public var onFinish: (() -> Void)?
     /// Runs a block later on the executor that plays the stage: the stage's state is only touched there.
     public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        // Sendable: made and run on the main thread, the executor of an owner that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
     }
@@ -458,7 +459,7 @@ public final class MagicMoveStage {
         let factor = flight.scaleFactor(at: time)
         let ink = MagicMoveGeometry.pixelAligned(factor == 1 ? outer : MagicMoveGeometry.scaledAboutCenter(outer, factor: factor), scale: scale)
         let pw = Int((ink.width * scale).rounded()), ph = Int((ink.height * scale).rounded())
-        guard pw > 0, ph > 0, pw * ph <= MagicMoveStage.maxPixels, let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: flight.pieces.last?.snapshot.image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard pw > 0, ph > 0, pw * ph <= MagicMoveStage.maxPixels, let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: flight.pieces.last?.snapshot.image.colorSpace ?? CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         ctx.translateBy(x: 0, y: CGFloat(ph))

@@ -417,7 +417,7 @@ struct WebAnimation {
             }
             previous = offset
             let composite = raw["composite"] as? String
-            guard composite == nil || ["replace", "add", "accumulate"].contains(composite!) else {
+            guard composite.map({ ["replace", "add", "accumulate"].contains($0) }) ?? true else {
                 return nil
             }
             let rawValues = (raw["values"] as? [String: Any]) ?? [:]

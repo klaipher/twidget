@@ -70,7 +70,7 @@ extension CALayer {
     }
 
     func twInsertSublayer(_ layer: CALayer, at index: UInt32) {
-        WidgetLayerCommit.perform { self.insertSublayer(layer, at: min(index, UInt32(self.sublayers?.count ?? 0))) }
+        WidgetLayerCommit.perform { self.insertSublayer(layer, at: min(index, UInt32(clamping: self.sublayers?.count ?? 0))) }
     }
 
     func twInsertSublayer(_ layer: CALayer, below sibling: CALayer?) {

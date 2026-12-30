@@ -209,7 +209,9 @@ final class HTML3DGPU: @unchecked Sendable {
             desc.colorAttachments[0].pixelFormat = HTML3DGPU.colorFormat
             desc.depthAttachmentPixelFormat = HTML3DGPU.depthFormat
             if blend {
-                let attachment = desc.colorAttachments[0]!
+                guard let attachment = desc.colorAttachments[0] else {
+                    return nil
+                }
                 attachment.isBlendingEnabled = true
                 attachment.rgbBlendOperation = .add
                 attachment.alphaBlendOperation = .add
@@ -358,6 +360,7 @@ public final class HTML3DSession: @unchecked Sendable {
         set { state.withLock { $0.onStop = newValue } }
     }
     private let gpu: HTML3DGPU?
+    // Sendable: lives inside `state` only, behind its lock.
     private struct State: @unchecked Sendable {
         var geometries: [Int: Geometry] = [:]
         var instanceSets: [Int: InstanceSet] = [:]
@@ -637,7 +640,7 @@ public final class HTML3DSession: @unchecked Sendable {
         let normal = normals.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * 12, options: .storageModeShared) }
         let color = usesColors ? colors.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * colorSize * 4, options: .storageModeShared) } : nil
         let indexBuffer = indexCount > 0 ? index.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: indexCount * (indexType == .uint16 ? 2 : 4), options: .storageModeShared) } : nil
-        let geometry = Geometry(positions: position, normals: normal, colors: color, colorSize: color == nil ? 0 : UInt32(colorSize), index: indexBuffer, indexType: indexType, vertexCount: vertexCount, indexCount: indexBuffer == nil ? 0 : indexCount, bounds: HTML3DSession.boundingSphere(positions, vertexCount))
+        let geometry = Geometry(positions: position, normals: normal, colors: color, colorSize: color == nil ? 0 : UInt32(clamping: colorSize), index: indexBuffer, indexType: indexType, vertexCount: vertexCount, indexCount: indexBuffer == nil ? 0 : indexCount, bounds: HTML3DSession.boundingSphere(positions, vertexCount))
         let replacedBytes: Int? = state.withLock { s in
             if s.stopped != nil {
                 return nil
@@ -752,7 +755,7 @@ public final class HTML3DSession: @unchecked Sendable {
                 s.pending = [Float](repeating: 0, count: max(floats, s.pending.count * 2))
             }
             s.pending.withUnsafeMutableBytes { target in
-                unsafe target.baseAddress!.copyMemory(from: bytes.pointer, byteCount: floats * 4)
+                unsafe target.copyMemory(from: UnsafeRawBufferPointer(start: bytes.pointer, count: floats * 4))
             }
             s.pendingCount = floats
             s.hasPending = true
@@ -888,7 +891,7 @@ public final class HTML3DSession: @unchecked Sendable {
             uniforms.lightColor = (colors[0], colors[1], colors[2], colors[3])
             uniforms.lightDirection = (directions[0], directions[1], directions[2], directions[3])
             uniforms.lightCone = (cones[0], cones[1], cones[2], cones[3])
-            uniforms.counts = SIMD4<Int32>(Int32(lightCount), 0, 0, 0)
+            uniforms.counts = SIMD4<Int32>(Int32(clamping: lightCount), 0, 0, 0)
 
             let recordCount = HTML3DSession.count(f[HTML3DLayout.recordCount], upTo: (count - HTML3DLayout.header) / HTML3DLayout.record)
             var batches: [Batch] = []
@@ -920,7 +923,7 @@ public final class HTML3DSession: @unchecked Sendable {
                 let instanceId = HTML3DSession.count(p[HTML3DLayout.recordInstances], upTo: Int(Int32.max))
                 let transparent = materialFlags & 1 != 0
                 let receive = flags & 2 != 0
-                var shaderFlags = UInt32(materialFlags & 0x47)
+                var shaderFlags = UInt32(truncatingIfNeeded: materialFlags & 0x47)
                 if receive {
                     shaderFlags |= 512
                 }
@@ -997,7 +1000,7 @@ public final class HTML3DSession: @unchecked Sendable {
 
             let ringBytes = max(instanceTotal, 1) * 64
             ringIndex = (ringIndex + 1) % ring.count
-            if ring[ringIndex] == nil || ring[ringIndex]!.length < ringBytes {
+            if (ring[ringIndex]?.length ?? 0) < ringBytes {
                 ring[ringIndex] = gpu.device.makeBuffer(length: max(ringBytes, (ring[ringIndex]?.length ?? 0) * 2, 64 * 256), options: .storageModeShared)
             }
             guard let instanceBuffer = ring[ringIndex] else {
@@ -1008,7 +1011,7 @@ public final class HTML3DSession: @unchecked Sendable {
             for index in batches.indices where batches[index].instanceSet == nil {
                 batches[index].instanceOffset = offset
                 batches[index].matrices.withUnsafeBytes { bytes in
-                    unsafe (targetBytes + offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                    unsafe UnsafeMutableRawBufferPointer(start: targetBytes + offset, count: bytes.count).copyMemory(from: bytes)
                 }
                 offset += batches[index].matrices.count * 64
             }

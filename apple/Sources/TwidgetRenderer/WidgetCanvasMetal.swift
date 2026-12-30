@@ -70,7 +70,10 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
                     let descriptor = MTLRenderPipelineDescriptor()
                     descriptor.vertexFunction = vertex
                     descriptor.fragmentFunction = fragment
-                    let attachment = descriptor.colorAttachments[0]!
+                    guard let attachment = descriptor.colorAttachments[0] else {
+                        made = []
+                        break
+                    }
                     attachment.pixelFormat = .bgra8Unorm
                     attachment.isBlendingEnabled = true
                     attachment.rgbBlendOperation = .add
@@ -456,7 +459,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
             return
         }
         instances.withUnsafeBytes { raw in
-            unsafe buffer.contents().copyMemory(from: raw.baseAddress!, byteCount: bytes)
+            unsafe UnsafeMutableRawBufferPointer(start: buffer.contents(), count: bytes).copyMemory(from: raw)
         }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
@@ -553,6 +556,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         }
         blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: source.width, height: source.height, depth: 1), to: output, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
         blit.endEncoding()
+        // Sendable: called once, on the main thread; it only hands the work to the presenter's `schedule`.
         nonisolated(unsafe) let completion = completion
         commands.addCompletedHandler { _ in
             DispatchQueue.main.async { unsafe completion() }

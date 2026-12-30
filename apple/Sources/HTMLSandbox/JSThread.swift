@@ -29,10 +29,10 @@ public final class JSThread: @unchecked Sendable {
 
     public init(name: String, qos: QualityOfService = .userInitiated) {
         // Written by the new thread before `ready` is signalled, read by this one after the wait.
-        nonisolated(unsafe) var loop: CFRunLoop!
+        nonisolated(unsafe) var loop: CFRunLoop?
         let ready = self.ready
         thread = Thread {
-            unsafe loop = CFRunLoopGetCurrent()
+            unsafe loop = RunLoop.current.getCFRunLoop()
             // A port keeps the run loop alive while there is nothing scheduled.
             RunLoop.current.add(Port(), forMode: .default)
             ready.signal()
@@ -42,8 +42,13 @@ public final class JSThread: @unchecked Sendable {
         thread.stackSize = Self.stackSize
         thread.qualityOfService = qos
         thread.start()
-        ready.wait()
-        runLoop = unsafe RunLoopReference(loop: loop)
+        while true {
+            ready.wait()
+            if let loop = unsafe loop {
+                runLoop = RunLoopReference(loop: loop)
+                return
+            }
+        }
     }
 
     public var isCurrent: Bool { Thread.current === thread }
@@ -64,8 +69,11 @@ public final class JSThread: @unchecked Sendable {
         // Written on the thread before `done` is signalled, read here after the wait.
         nonisolated(unsafe) var result: T?
         async { unsafe result = block(); done.signal() }
-        done.wait()
-        return unsafe result!
+        while true {
+            done.wait()
+            // Stored before the signal; the block never runs anywhere but on the thread.
+            if let value = unsafe result { return value }
+        }
     }
 
     /// Sendable: `cancelled` is atomic; `owner` is set before the handle leaves `after`, and `timer` is only

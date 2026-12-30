@@ -49,7 +49,7 @@ enum CSSTransform {
             if byte == 0x28 && (window & 0xFFFFFF == 0x766172 || window == 0x63616C63) {
                 return true
             }
-            window = window << 8 | UInt32(byte)
+            window = window << 8 | UInt32(truncatingIfNeeded: byte)
         }
         return false
     }
@@ -1163,11 +1163,15 @@ final class WidgetCompositor {
             guard let node = dom.node(id), !node.svg, let box = boxes[id], box.width > 0, box.height > 0, box.width * box.height < 2_000_000 else {
                 continue
             }
-            if relatedAncestors == nil {
+            let union: Set<Int>
+            if let known = relatedAncestors {
+                union = known
+            } else {
                 related = Set(wanted.keys).union(scriptedCandidates)
-                relatedAncestors = WidgetCompositor.ancestorUnion(related) { self.ancestors(of: $0, dom: dom) }
+                union = WidgetCompositor.ancestorUnion(related) { self.ancestors(of: $0, dom: dom) }
+                relatedAncestors = union
             }
-            if WidgetCompositor.conflicts(id, related: related, relatedAncestors: relatedAncestors!, ancestors: ancestors(of: id, dom: dom)) {
+            if WidgetCompositor.conflicts(id, related: related, relatedAncestors: union, ancestors: ancestors(of: id, dom: dom)) {
                 continue
             }
             let style = WidgetCompositor.style(node)
@@ -1317,8 +1321,7 @@ final class WidgetCompositor {
                     continue
                 }
                 for other in others {
-                    let box = boxes[other]!
-                    guard box.width > 0, box.height > 0, box.width * box.height < 2_000_000 else {
+                    guard let box = boxes[other], box.width > 0, box.height > 0, box.width * box.height < 2_000_000 else {
                         continue
                     }
                     wanted[other] = (box, CGPoint(x: box.width / 2, y: box.height / 2), 1)
@@ -1951,11 +1954,11 @@ final class WidgetCompositor {
             for shadow in (model.twSublayers ?? []) where shadow.name == WidgetEffectLayers.shadowName {
                 WidgetEffectLayers.paintShadow(shadow.presentation() ?? shadow, in: target)
             }
-            if let contents = WidgetSurfaceImage.image(of: model) ?? model.twSublayers?.first(where: { $0.name == "tw.content" }).flatMap({ WidgetSurfaceImage.image(of: $0) }), CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
+            if let contents = cgImage(WidgetSurfaceImage.image(of: model) ?? model.twSublayers?.first(where: { $0.name == "tw.content" }).flatMap({ WidgetSurfaceImage.image(of: $0) })) {
                 target.saveGState()
                 target.translateBy(x: 0, y: size.height)
                 target.scaleBy(x: 1, y: -1)
-                target.draw(contents as! CGImage, in: CGRect(origin: .zero, size: size))
+                target.draw(contents, in: CGRect(origin: .zero, size: size))
                 target.restoreGState()
             }
             for child in (model.twSublayers ?? []).filter({ layers.contains(ObjectIdentifier($0)) }).sorted(by: { WidgetCompositor.order($0) < WidgetCompositor.order($1) }) {

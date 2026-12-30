@@ -16,7 +16,9 @@ extension HTML3DSession: HTMLScriptLibrary {
             return
         }
         if let jsc = context as? JSCScriptContext {
-            let bridge = install(in: jsc.context)
+            guard let bridge = install(in: jsc.context) else {
+                throw HTMLScriptError(.exception, "app:three could not start")
+            }
             try context.evaluate(library, name: "three.js", timeLimit: limit)
             try jsc.callExpression(html3DThreeAdapter, [bridge])
             return

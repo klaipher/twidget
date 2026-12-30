@@ -73,6 +73,7 @@ final class WidgetScrollLayer {
     private(set) var rasterCount = 0
 
     init(id: Int, geometry: WidgetScrollGeometry, schedule: @escaping (@escaping () -> Void) -> Void = { block in
+        // Sendable: made and run on the main thread, the executor of an owner that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.async { unsafe block() }
     }) {
@@ -352,6 +353,7 @@ final class WidgetScrollLayer {
 
 final class WidgetScrolling {
     var schedule: (@escaping () -> Void) -> Void = { block in
+        // Sendable: made and run on the main thread, the executor of an owner that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.async { unsafe block() }
     }

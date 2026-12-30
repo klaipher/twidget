@@ -59,7 +59,7 @@ final class WidgetSVGLayers {
             return
         }
         let scale: CGFloat = 2
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = CGColorSpace.widgetSRGB
         for (id, container) in containers {
             guard let frame = frames[id], frame.width >= 1, frame.height >= 1,
                   let raster = document.copyImage(maxWidth: width, rect: frame, scale: scale),

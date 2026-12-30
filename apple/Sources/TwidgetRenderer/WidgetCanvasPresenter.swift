@@ -18,10 +18,12 @@ final class WidgetCanvasPresenter {
     private(set) var presented = 0
     private(set) var skipped = 0
     var schedule: (@escaping () -> Void) -> Void = { block in
+        // Sendable: made and run on the main thread, the executor of an owner that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.async { unsafe block() }
     }
     var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        // Sendable: made and run on the main thread, the executor of an owner that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
     }

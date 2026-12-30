@@ -92,6 +92,16 @@ struct CanvasOp {
     var count: Int32
 }
 
+extension CanvasOp {
+    /// nil when the arguments lie past what a command can address.
+    init?(kind: CanvasOpKind, name: CanvasName, ident: Double, arguments: Range<Int>) {
+        guard let start = Int32(exactly: arguments.lowerBound), let count = Int32(exactly: arguments.count) else {
+            return nil
+        }
+        self.init(kind: kind, name: name, ident: ident, start: start, count: count)
+    }
+}
+
 struct CanvasStream {
     static let maxOps = 500_000
     static let maxArgs = 1_000_000
@@ -191,7 +201,9 @@ struct CanvasStream {
                     args.append(CanvasStream.resolve(list[index]))
                 }
             }
-            ops.append(CanvasOp(kind: kind, name: name, ident: ident, start: Int32(start), count: Int32(args.count - start)))
+            if let op = CanvasOp(kind: kind, name: name, ident: ident, arguments: start..<args.count) {
+                ops.append(op)
+            }
         }
     }
 
@@ -218,7 +230,7 @@ struct CanvasStream {
             }
         }
         _ = batch.forEach { command, values in
-            guard ops.count < CanvasStream.maxOps, args.count < CanvasStream.maxArgs, let kind = CanvasOpKind(rawValue: UInt8(command.kind)) else {
+            guard ops.count < CanvasStream.maxOps, args.count < CanvasStream.maxArgs, let raw = UInt8(exactly: command.kind), let kind = CanvasOpKind(rawValue: raw) else {
                 return false
             }
             elements.removeAll(keepingCapacity: true)
@@ -263,7 +275,9 @@ struct CanvasStream {
             if elements.count > rest {
                 args.append(contentsOf: elements[rest...])
             }
-            ops.append(CanvasOp(kind: kind, name: name, ident: ident, start: Int32(start), count: Int32(args.count - start)))
+            if let op = CanvasOp(kind: kind, name: name, ident: ident, arguments: start..<args.count) {
+                ops.append(op)
+            }
             return true
         }
     }
@@ -279,7 +293,7 @@ struct CanvasStream {
 /// The cursor over one message; the bytes are handed to every step as a `Span`.
 struct CanvasJSONScanner {
     private var i = 0
-    private static let pow10: [Double] = (0...308).map { Double("1e\($0)")! }
+    private static let pow10: [Double] = (0...308).map { Double("1e\($0)") ?? pow(10, Double($0)) }
 
     private mutating func ws(_ p: Span<UInt8>) {
         while i < p.count {
@@ -362,7 +376,7 @@ struct CanvasJSONScanner {
         while i < p.count, p[i] >= 0x30 && p[i] <= 0x39 {
             any = true
             if digits < 19 {
-                mantissa = mantissa * 10 + UInt64(p[i] - 0x30)
+                mantissa = mantissa * 10 + UInt64(truncatingIfNeeded: p[i] - 0x30)
                 if mantissa != 0 {
                     digits += 1
                 }
@@ -380,7 +394,7 @@ struct CanvasJSONScanner {
             while i < p.count, p[i] >= 0x30 && p[i] <= 0x39 {
                 fraction = true
                 if digits < 19 {
-                    mantissa = mantissa * 10 + UInt64(p[i] - 0x30)
+                    mantissa = mantissa * 10 + UInt64(truncatingIfNeeded: p[i] - 0x30)
                     if mantissa != 0 {
                         digits += 1
                     }
@@ -560,7 +574,9 @@ struct CanvasJSONScanner {
             stream.args.removeSubrange(start...)
             return true
         }
-        stream.ops.append(CanvasOp(kind: kind, name: name, ident: ident, start: Int32(start), count: Int32(stream.args.count - start)))
+        if let op = CanvasOp(kind: kind, name: name, ident: ident, arguments: start..<stream.args.count) {
+            stream.ops.append(op)
+        }
         return true
     }
 

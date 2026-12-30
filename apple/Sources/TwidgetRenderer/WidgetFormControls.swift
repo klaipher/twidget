@@ -24,9 +24,10 @@ public struct WidgetMenuItem: Equatable {
 public typealias WidgetMenuPresenter = @MainActor (_ items: [WidgetMenuItem], _ anchor: CGRect, _ view: NSView, _ event: NSEvent?, _ completion: @escaping (Int?) -> Void) -> Void
 
 public enum WidgetRendererEnvironment {
+    // Sendable: hosts and tests in Swift 5 set it on the main thread without the annotation; the uses here are checked.
     @preconcurrency @MainActor public static var presentMenu: WidgetMenuPresenter?
 
-    @preconcurrency @MainActor static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, event: NSEvent?, completion: @escaping (Int?) -> Void) {
+    @MainActor static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, event: NSEvent?, completion: @escaping (Int?) -> Void) {
         if let presentMenu = presentMenu {
             presentMenu(items, anchor, view, event, completion)
         } else {
@@ -35,7 +36,7 @@ public enum WidgetRendererEnvironment {
     }
 }
 
-@preconcurrency @MainActor final class WidgetNativeMenu: NSObject {
+@MainActor final class WidgetNativeMenu: NSObject {
     private var chosen: Int?
 
     static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, completion: @escaping (Int?) -> Void) {
@@ -165,6 +166,7 @@ extension LiteHTMLWidgetRenderer {
         guard form.pointerSelectionId != 0, form.pointerSelectionId == form.focusedId else { return }
         let generation = form.generation
         let view = documentView
+        // Sendable: an event does not change once it is made; only the main thread reads it from here on.
         nonisolated(unsafe) let event = event
         DispatchQueue.main.async { [weak view] in
             guard let view = view, let editor = view.formEditor, editor.generation == generation else { return }
@@ -689,6 +691,7 @@ final class WidgetEditorTextView: NSTextView {
     }
 }
 
+// Sendable: the tests, in Swift 5, use it on the main thread without the annotation, and AppKit lays out a view's text there.
 @preconcurrency @MainActor final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate, @preconcurrency NSLayoutManagerDelegate {
     static let enterReplyTimeout: TimeInterval = 0.25
     private struct TextStyle: Equatable {

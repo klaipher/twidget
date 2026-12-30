@@ -191,7 +191,7 @@ final class WidgetShimmers {
     private(set) var restoreFailures = 0
 
     func verify(document: LHDocument, width: CGFloat) {
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = CGColorSpace.widgetSRGB
         let scale: CGFloat = 2
         for (id, item) in items {
             guard let value = values[id], let parsed = number(value) else {
