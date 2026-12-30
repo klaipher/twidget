@@ -30,7 +30,7 @@ final class Twidget3DChannelTests: XCTestCase {
         var options = WidgetHost.Options()
         options.engine = .native
         options.sideChannels = [{ channel }]
-        let host = try! WidgetHost(html: html, theme: "light", width: 300, options: options, rendererFactory: { _, _, _ in renderer })
+        let host = try! WidgetHost(html: html, theme: WidgetTheme(colorScheme: "light"), width: 300, options: options, rendererFactory: { _, _, _ in renderer })
         return (host, renderer, channel)
     }
 

@@ -5756,6 +5756,9 @@ public struct ScriptFramePacer {
 }
 
 /// Started, stopped and ticked on the executor; the display link thread only reads `pacing` and `post`.
+///
+/// CVDisplayLink is deprecated and stays: a CADisplayLink comes only from a view, window or screen on the main thread and
+/// ticks a run loop, while this clock is driven on the caller's executor and knows only a display id.
 final class WidgetFrameClock: @unchecked Sendable {
     private var link: CVDisplayLink?
     private let tick: () -> Void

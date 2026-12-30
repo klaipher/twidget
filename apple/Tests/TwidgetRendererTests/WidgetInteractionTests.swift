@@ -31,7 +31,7 @@ final class WidgetInteractionTests: XCTestCase {
             window.isReleasedWhenClosed = false
             window.orderFrontRegardless()
             var made: LiteHTMLWidgetRenderer?
-            host = try WidgetHost(html: html, theme: "light", width: 400, rendererFactory: { _, theme, width in
+            host = try WidgetHost(html: html, theme: WidgetTheme(colorScheme: "light"), width: 400, rendererFactory: { _, theme, width in
                 let renderer = LiteHTMLWidgetRenderer(theme: theme, width: width)
                 made = renderer
                 return renderer

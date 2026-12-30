@@ -35,7 +35,7 @@ final class SwipeWidgetRegressionTests: XCTestCase {
     private func exercise(nativeScrolling: Bool) throws {
         _ = NSApplication.shared
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../../tools/perflab/swipe-test/swipe-test.html")
-        let html = try String(contentsOf: file)
+        let html = try String(contentsOf: file, encoding: .utf8)
         let window = VisibleWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }

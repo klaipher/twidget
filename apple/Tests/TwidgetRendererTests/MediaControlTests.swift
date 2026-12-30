@@ -14,7 +14,7 @@ final class MediaControlTests: XCTestCase {
     func testMusicEmojiAndPixelsKeepGeometryAcrossTracksAndQueueChanges() throws {
         _ = NSApplication.shared
         let file = ProcessInfo.processInfo.environment["TW_MUSIC_HTML"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../../tools/perflab/widget-glitches/repaired/music-player.html").path
-        let html = try String(contentsOfFile: file)
+        let html = try String(contentsOfFile: file, encoding: .utf8)
         for width in [320.0, 420.0] {
             for scheme in [WidgetTheme.ColorScheme.light, .dark] {
                 let renderer = LiteHTMLWidgetRenderer(theme: scheme == .light ? "light" : "dark", width: width)

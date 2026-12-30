@@ -36,7 +36,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
             options.features = ["binaryOps", "canvasWords", "webAnimations", "morphUpdates"]
             EnginePool.shared.features = options.features
             let made = renderer
-            host = try WidgetHost(html: String(contentsOf: directory.appendingPathComponent(name + ".html")), theme: WidgetTheme(colorScheme: .light), width: width, options: options, rendererFactory: { _, _, _ in made }, executor: executor)
+            host = try WidgetHost(html: String(contentsOf: directory.appendingPathComponent(name + ".html"), encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: width, options: options, rendererFactory: { _, _, _ in made }, executor: executor)
             host.view.frame = CGRect(x: 0, y: 0, width: width, height: 700)
             window.contentView?.addSubview(host.view)
             host.onChange = { [weak host] state in
@@ -89,7 +89,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
     private func surfaceImage(_ value: Any?) -> CGImage? {
         guard let value = value else { return nil }
         let object = value as CFTypeRef
-        if CFGetTypeID(object) == CGImage.typeID { return value as! CGImage }
+        if CFGetTypeID(object) == CGImage.typeID { let image = value as! CGImage; return image }
         guard CFGetTypeID(object) == IOSurfaceGetTypeID() else { return nil }
         let surface = unsafeBitCast(value as AnyObject, to: IOSurfaceRef.self)
         IOSurfaceLock(surface, .readOnly, nil)
