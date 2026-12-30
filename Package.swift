@@ -6,7 +6,8 @@ import PackageDescription
 let hardenedCFlags: [String] = ["-ftrivial-auto-var-init=zero", "-fstack-protector-strong", "-ftyped-memory-operations"]
 let hardenedCxxFlags: [String] = hardenedCFlags + ["-ftyped-cxx-new-delete", "-ftyped-cxx-delete"]
 let hardenedCSettings: [CSetting] = [.unsafeFlags(hardenedCFlags)]
-let hardenedCxxSettings: [CXXSetting] = [.define("_LIBCPP_HARDENING_MODE", to: "_LIBCPP_HARDENING_MODE_FAST"), .unsafeFlags(hardenedCxxFlags)]
+// TwidgetLitehtml and LiteHTML parse other people's markup: libc++'s extensive checks.
+let hardenedCxxSettings: [CXXSetting] = [.define("_LIBCPP_HARDENING_MODE", to: "_LIBCPP_HARDENING_MODE_EXTENSIVE"), .unsafeFlags(hardenedCxxFlags)]
 
 let widgetSandboxSource = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX"] ?? "../widget-sandbox"
 let widgetSandboxBranch = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX_BRANCH"] ?? "main"
@@ -181,7 +182,7 @@ package.swiftLanguageModes = [.v5]
 if optimizesDebug {
     for target in package.targets where target.type == .regular {
         target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(["-O3"])]
-        target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-O3"]), .define("_LIBCPP_HARDENING_MODE", to: "_LIBCPP_HARDENING_MODE_FAST", .when(configuration: .debug))]
+        target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-O3"]), .define("_LIBCPP_HARDENING_MODE", to: ["TwidgetLitehtml", "LiteHTML"].contains(target.name) ? "_LIBCPP_HARDENING_MODE_EXTENSIVE" : "_LIBCPP_HARDENING_MODE_FAST", .when(configuration: .debug))]
         target.swiftSettings = (target.swiftSettings ?? []) + [.unsafeFlags(["-O"], .when(configuration: .debug))]
     }
 }

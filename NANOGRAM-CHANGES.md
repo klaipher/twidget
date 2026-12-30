@@ -5,6 +5,12 @@ html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d
 7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
 pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin, merged 2026-12-26). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
+### libc++ extensive checks in the C++ renderer
+- What: `TwidgetLitehtml` and `LiteHTML` are compiled with `_LIBCPP_HARDENING_MODE_EXTENSIVE`.
+- Where: `hardenedCxxSettings` in `Package.swift`.
+- Why: they parse and lay out other people's markup; layout measured 0 to 0.4% more instructions.
+- Upstream: no.
+
 ### Swift 6 and strict memory safety
 - What: every Swift target in the Swift 6 language mode with strict memory safety as an error (`Package.swift`, tools
   6.2); `unsafe` marks, `Mutex` / `Atomic` state, `Span` readers in the canvas parser and HTML3D's geometry.

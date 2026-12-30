@@ -7,6 +7,7 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 - **Rust** (2026-12-30): the HTML parser workspace (`litehtml/html5`) is on edition 2024. Both C interfaces
   (`lh-html5-ffi`, the helper's) state why each unsafe block holds under lints, and read the caller's bytes through one
   checked helper each; the parser reads a length over `isize::MAX` as an empty page.
+- **libc++ extensive checks in the C++ renderer** (2026-12-30): `Package.swift` builds `TwidgetLitehtml` and `LiteHTML` with `_LIBCPP_HARDENING_MODE_EXTENSIVE` (was fast).
 - **Swift 6 and strict memory safety in every Swift target** (2026-12-30): `Package.swift` is tools 6.2; the Swift
   targets build in the Swift 6 language mode with strict memory safety as an error, the tests stay on Swift 5. NSLock
   state moved to `Mutex` / `Atomic`, the widget document view is `nonisolated` with main actor overrides, the canvas
