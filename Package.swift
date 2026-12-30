@@ -173,8 +173,6 @@ for target in package.targets where target.type == .regular && ["HTMLSandbox", "
         .swiftLanguageMode(.v6),
         .strictMemorySafety(),
         .treatWarning("StrictMemorySafety", as: .error),
-        // Main actor closures are handed to Swift 5 and C APIs that call on other queues; dynamic checks would trap.
-        .unsafeFlags(["-Xfrontend", "-disable-dynamic-actor-isolation"]),
     ]
 }
 package.swiftLanguageModes = [.v5]

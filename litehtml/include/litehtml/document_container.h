@@ -58,7 +58,7 @@ namespace litehtml
         // Telegram (VENDOR.md edit 47): the bidi embedding level (UAX #9, after rule I2) of each of a line's units, its
         // text in UTF-8 (U+FFFC for an atomic inline), in a paragraph of direction `rtl`. False, or levels of another
         // size, keeps the logical order.
-        virtual bool bidi_levels(const std::vector<std::string>& runs, bool rtl, std::vector<uint8_t>& levels) { return false; }
+        virtual bool bidi_levels(const std::vector<std::string>& /*runs*/, bool /*rtl*/, std::vector<uint8_t>& /*levels*/) { return false; }
         // Nanogram fork: when bidi_levels gives no levels, the fork's simplified reordering (a word is right to left by
         // its first strong character; line_box::reorder_bidi_fallback) instead of the logical order. A host without a
         // UAX #9 implementation of its own (macOS LHContainer, TwidgetCore) returns true; the default keeps upstream's
@@ -144,8 +144,8 @@ namespace litehtml
                                      const border_radiuses& /*radius*/, const shadow_paint& /*shadow*/)
         {
         }
-        virtual void set_clip_path(const vector_path& path) {}
-        virtual bool point_in_clip_path(const vector_path& path, pixel_t x, pixel_t y) { return true; }
+        virtual void set_clip_path(const vector_path& /*path*/) {}
+        virtual bool point_in_clip_path(const vector_path& /*path*/, pixel_t /*x*/, pixel_t /*y*/) { return true; }
         virtual void begin_group(litehtml::uint_ptr /*hdc*/, const paint_group& /*group*/) {}
         // Nanogram: the element that owns the group (paint_group has no owner in the 13.2 layout); default is begin_group.
         virtual void begin_group(litehtml::uint_ptr hdc, const paint_group& group, const element* /*owner*/)

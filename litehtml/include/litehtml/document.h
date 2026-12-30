@@ -381,7 +381,10 @@ namespace litehtml
             style_display    display;
             element_float    floating;
             element_position position;
-            bool             operator==(const outer_box&) const = default;
+            bool             operator==(const outer_box& other) const
+            {
+                return display == other.display && floating == other.floating && position == other.position;
+            }
         };
         struct patch_seed
         {
