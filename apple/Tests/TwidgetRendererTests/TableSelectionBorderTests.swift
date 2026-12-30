@@ -27,7 +27,7 @@ final class TableSelectionBorderTests: XCTestCase {
         options.startBeforeRendererReady = true
         options.features = ["binaryOps", "canvasWords", "webAnimations", "morphUpdates"]
         options.policy = .strict
-        let host = try WidgetHost(html: String(contentsOf: path), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
+        let host = try WidgetHost(html: String(contentsOf: path, encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
         defer { host.destroy() }
         window.contentView?.addSubview(host.view)
         host.onChange = { [weak host] diagnostics in

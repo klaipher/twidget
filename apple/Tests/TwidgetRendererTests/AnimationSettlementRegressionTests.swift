@@ -158,7 +158,7 @@ final class AnimationSettlementRegressionTests: XCTestCase {
     func testRecordedPackingOnBackgroundExecutor() throws {
         _ = NSApplication.shared
         let path = ProcessInfo.processInfo.environment["TW_ANIMATION_PACKING"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../../tools/perflab/widget-glitches/repaired/packing.html").path
-        let html = try String(contentsOfFile: path)
+        let html = try String(contentsOfFile: path, encoding: .utf8)
         let window = VisibleWindow(contentRect: CGRect(x: 0, y: 0, width: 330, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }

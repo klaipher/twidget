@@ -75,7 +75,7 @@ final class WidgetTaskPresentationTests: XCTestCase {
         options.startBeforeRendererReady = true
         options.features = ["binaryOps", "canvasWords", "webAnimations", "morphUpdates"]
         options.policy = .strict
-        let host = try WidgetHost(html: String(contentsOf: file), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
+        let host = try WidgetHost(html: String(contentsOf: file, encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
         defer { host.destroy() }
         window.contentView?.addSubview(host.view)
         var sizes: [CGFloat] = []

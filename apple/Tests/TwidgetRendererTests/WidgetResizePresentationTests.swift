@@ -21,7 +21,7 @@ final class WidgetResizePresentationTests: XCTestCase {
         let queue = WidgetExecutor.makeQueue("widget.resize.regression")
         let executor = WidgetExecutor(queue: queue)
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 420)
-        let host = try WidgetHost(html: String(contentsOf: file), theme: WidgetTheme(colorScheme: .light), width: 420, rendererFactory: { _, _, _ in renderer }, executor: executor)
+        let host = try WidgetHost(html: String(contentsOf: file, encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: 420, rendererFactory: { _, _, _ in renderer }, executor: executor)
         defer { host.destroy() }
         window.contentView?.addSubview(host.view)
         executor.async {

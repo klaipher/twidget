@@ -6,7 +6,7 @@ import LiteHTML
 final class StopwatchLayoutTests: XCTestCase {
     func testStopwatchFillsViewportAndKeepsResumeOnOneLine() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../widget-sandbox/corpus/htmlbubbles-ported/11-live-scripts/10-pixel-bare.html").standardized
-        let html = try String(contentsOf: url).replacingOccurrences(of: ">Start</button>", with: ">Resume</button>")
+        let html = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: ">Start</button>", with: ">Resume</button>")
         let css = WidgetThemeStyle.masterCSS(WidgetThemeStyle.variables(["colorScheme": "light"]))
         for width: CGFloat in [200, 240, 330, 440, 600] {
             let document = LHDocument(html: html, css: css, previous: nil, viewportSize: CGSize(width: width, height: 600))
@@ -29,7 +29,7 @@ final class StopwatchLayoutTests: XCTestCase {
     func testStopwatchChartUsesAvailableWidth() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../widget-sandbox/corpus/htmlbubbles-ported/11-live-scripts/10-pixel-bare.html").standardized
         let chart = "<div id=\"list\"><div class=\"bars\"><div class=\"br\"><span class=\"n muted\">L1</span><div class=\"track\" id=\"track\"><div class=\"fill\" id=\"fill\" style=\"width:100%;background-color:#34c759\"></div></div><span class=\"v\">00:01.00</span></div></div></div>"
-        let html = try String(contentsOf: url).replacingOccurrences(of: "<div id=\"list\"></div>", with: chart)
+        let html = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "<div id=\"list\"></div>", with: chart)
         let css = WidgetThemeStyle.masterCSS(WidgetThemeStyle.variables(["colorScheme": "light"]))
         for width: CGFloat in [200, 240, 330, 440, 600] {
             let document = LHDocument(html: html, css: css, previous: nil, viewportSize: CGSize(width: width, height: 600))

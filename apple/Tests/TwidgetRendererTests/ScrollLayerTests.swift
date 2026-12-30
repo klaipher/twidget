@@ -509,7 +509,7 @@ final class ScrollLayerTests: XCTestCase {
         _ = document.layout(maxWidth: 120, preferredWidth: 120)
         let geometry = WidgetScrollGeometry(viewport: CGRect(x: 0, y: 0, width: 120, height: 100), content: CGSize(width: 120, height: 500), radii: [])
         var layer: WidgetScrollLayer? = WidgetScrollLayer(id: 3, geometry: geometry)
-        weak var removed = layer
+        weak let removed = layer
         let gate = DispatchSemaphore(value: 0)
         WidgetScrollLayer.queue.async { gate.wait() }
         layer?.update(signature: 1)

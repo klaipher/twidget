@@ -65,10 +65,10 @@ final class RendererLifetimeTests: XCTestCase {
         renderer.view.frame = CGRect(x: 0, y: 0, width: 240, height: 300)
         try populate(renderer)
         pump(3, until: { renderer.scrolling.layers[3] != nil && renderer.canvases[5] != nil })
-        weak var document = renderer.document
-        weak var canvas = renderer.canvases[5]
-        weak var scroll = renderer.scrolling.layers[3]
-        weak var text = renderer.dom.node(6)
+        weak let document = renderer.document
+        weak let canvas = renderer.canvases[5]
+        weak let scroll = renderer.scrolling.layers[3]
+        weak let text = renderer.dom.node(6)
         XCTAssertNotNil(document)
         XCTAssertNotNil(canvas)
         XCTAssertNotNil(scroll)
@@ -95,7 +95,7 @@ final class RendererLifetimeTests: XCTestCase {
             _ = document.layout(maxWidth: 400, preferredWidth: 400)
             view.document = document
         }
-        weak var document = view.document
+        weak let document = view.document
         var completed = false
         XCTAssertTrue(view.prepareTiles { completed = true })
         pump(3, until: { completed })

@@ -558,7 +558,6 @@ final class ConformanceRunnerTests: XCTestCase {
         })
         session.host.onRequest = Self.requestHandler(test)
         defer { session.close() }
-        let idle: (TimeInterval) -> Void = { [unowned self] seconds in self.pump(seconds) }
         let host = session.host
         pump(30, until: { host.diagnostics.loaded || host.diagnostics.dead != nil })
         let wanted: Set<String> = actions.isEmpty ? ["done"] : ["done", "awaiting"]

@@ -17,7 +17,7 @@ final class WidgetPanelTransitionTests: XCTestCase {
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 420)
         var options = WidgetHost.Options()
         options.features = ["binaryOps", "canvasWords", "webAnimations", "morphUpdates"]
-        let host = try WidgetHost(html: String(contentsOf: path), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer })
+        let host = try WidgetHost(html: String(contentsOf: path, encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer })
         defer { host.destroy() }
         host.view.frame = CGRect(x: 0, y: 0, width: 420, height: 600)
         pump(10) { host.diagnostics.rendered && renderer.dom.nodes.values.contains { $0.attribute("id") == rootId } }

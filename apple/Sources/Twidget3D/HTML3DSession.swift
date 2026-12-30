@@ -205,7 +205,7 @@ final class HTML3DGPU: @unchecked Sendable {
             let desc = MTLRenderPipelineDescriptor()
             desc.vertexFunction = vertex
             desc.fragmentFunction = fragment
-            desc.sampleCount = HTML3DGPU.sampleCount
+            desc.rasterSampleCount = HTML3DGPU.sampleCount
             desc.colorAttachments[0].pixelFormat = HTML3DGPU.colorFormat
             desc.depthAttachmentPixelFormat = HTML3DGPU.depthFormat
             if blend {

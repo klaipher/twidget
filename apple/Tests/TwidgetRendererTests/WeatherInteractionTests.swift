@@ -19,7 +19,7 @@ final class WeatherInteractionTests: XCTestCase {
     func testWeatherResizesWithoutFadingAndLatestUnitSelectionWins() throws {
         _ = NSApplication.shared
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../widget-sandbox/corpus/htmlbubbles-ported/06-trip-lisbon/05-tom-bare.html")
-        let html = try String(contentsOf: path)
+        let html = try String(contentsOf: path, encoding: .utf8)
         for width: CGFloat in [240, 440] {
             let window = VisibleWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

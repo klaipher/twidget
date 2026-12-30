@@ -29,7 +29,7 @@ final class CarouselMotionTests: XCTestCase {
             options.features = ["binaryOps", "canvasWords", "webAnimations", "morphUpdates"]
             options.policy = .strict
             let renderer = self.renderer
-            host = try WidgetHost(html: html ?? String(contentsOf: path), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
+            host = try WidgetHost(html: html ?? String(contentsOf: path, encoding: .utf8), theme: WidgetTheme(colorScheme: .light), width: 420, options: options, rendererFactory: { _, _, _ in renderer }, executor: executor)
             window.contentView?.addSubview(host.view)
             host.onChange = { [weak host] diagnostics in
                 if diagnostics.height > 0 {

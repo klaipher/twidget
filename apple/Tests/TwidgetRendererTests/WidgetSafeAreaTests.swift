@@ -66,7 +66,7 @@ final class WidgetSafeAreaTests: XCTestCase {
         <div id=band></div><div id=row><div id=corner></div></div>
         <script>var calls=0;function report(){document.documentElement.setAttribute('data-safe',JSON.stringify({area:TelegramWidget.contentSafeAreaInset,calls:calls,frozen:Object.isFrozen(TelegramWidget.contentSafeAreaInset)}));}TelegramWidget.onEvent('contentSafeAreaChanged',function(){calls++;report();});report();</script>
         """
-        let host = try WidgetHost(html: html, theme: "light", width: 390, options: options, rendererFactory: { _, theme, width in
+        let host = try WidgetHost(html: html, theme: WidgetTheme(colorScheme: "light"), width: 390, options: options, rendererFactory: { _, theme, width in
             let renderer = LiteHTMLWidgetRenderer(theme: theme, width: width)
             made = renderer
             return renderer
@@ -112,13 +112,13 @@ final class WidgetSafeAreaTests: XCTestCase {
         if let output { try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true) }
         for theme in ["light", "dark"] {
             for file in files {
-                let html = try String(contentsOf: root.appendingPathComponent(file))
+                let html = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 var options = WidgetHost.Options()
                 options.contentSafeArea = WidgetContentSafeArea(bottom: 24, cornerRight: 64)
                 var made: LiteHTMLWidgetRenderer?
-                let host = try WidgetHost(html: html, theme: theme, width: 320, options: options, rendererFactory: { _, theme, width in
+                let host = try WidgetHost(html: html, theme: WidgetTheme(colorScheme: theme), width: 320, options: options, rendererFactory: { _, theme, width in
                     let renderer = LiteHTMLWidgetRenderer(theme: theme, width: width)
                     made = renderer
                     return renderer
