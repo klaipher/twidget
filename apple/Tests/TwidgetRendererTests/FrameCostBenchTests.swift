@@ -10,9 +10,9 @@ final class FrameCostBenchTests: XCTestCase {
         }
     }
 
-    private func json(_ ops: [[String: Any]]) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        return String(data: data, encoding: .utf8)!
+    private func json(_ ops: [[String: Any]]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        return try XCTUnwrap(String(data: data, encoding: .utf8))
     }
 
     func testBusyWidgetFrameCost() throws {
@@ -75,7 +75,7 @@ final class FrameCostBenchTests: XCTestCase {
         next += 1
         setup.append(["op": "el", "id": canvas, "tag": "canvas", "attrs": [["width", "200"], ["height", "200"]]])
         setup.append(["op": "ins", "id": canvas, "parent": 1])
-        renderer.send(json(setup))
+        renderer.send(try json(setup))
         drain()
         pump(10, until: { drain(); return !renderer.isPreparingTiles && renderer.heldOpBatches == 0 })
         var payloads: [String] = []
@@ -95,7 +95,7 @@ final class FrameCostBenchTests: XCTestCase {
                 }
                 ops.append(["op": "canvas", "id": canvas, "cmds": [["fillStyle", "#f80"], ["fillRect", Double(f % 100), 10.0, 40.0, 40.0]]])
             }
-            payloads.append(json(ops))
+            payloads.append(try json(ops))
         }
         let queries = (0..<3).map { "{\"type\":\"query\",\"qid\":\($0),\"query\":{\"q\":\"rect\",\"id\":\(boxes[$0 * 50])}}" }
         var wall = 0.0
@@ -155,7 +155,7 @@ final class FrameCostBenchTests: XCTestCase {
         ]
         var next = 100
         let w = 366.0, h = 260.0
-        let cols = Int((Double(count) * w / h).squareRoot().rounded(.up)), rows = (count + cols - 1) / cols
+        let cols = Int(saturating: (Double(count) * w / h).squareRoot().rounded(.up)), rows = (count + cols - 1) / cols
         var tiles: [(id: Int, hx: Double, hy: Double, ph: Double, hue: Int)] = []
         for i in 0..<count {
             let id = next
@@ -186,7 +186,7 @@ final class FrameCostBenchTests: XCTestCase {
             ]
             logTexts.append((at, bt))
         }
-        renderer.send(json(setup))
+        renderer.send(try json(setup))
         drain()
         pump(10, until: { drain(); return !renderer.isPreparingTiles && renderer.heldOpBatches == 0 })
         let logMax = 40.0 * 24 + 24 - 128
@@ -221,7 +221,7 @@ final class FrameCostBenchTests: XCTestCase {
                 ops.append(["op": "data", "id": row.1, "data": "#\(f)"])
             }
             ops.append(["op": "prop", "id": 5, "name": "scrollTop", "value": (Double(f) * 0.6).truncatingRemainder(dividingBy: logMax)])
-            payloads.append(json(ops))
+            payloads.append(try json(ops))
         }
         var wall = 0.0, cpu = 0.0, waitCPU = 0.0
         let stagesBefore = renderer.stageMilliseconds

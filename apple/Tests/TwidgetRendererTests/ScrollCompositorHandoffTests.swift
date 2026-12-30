@@ -70,10 +70,10 @@ final class ScrollCompositorHandoffTests: XCTestCase {
             display(root)
             CATransaction.flush()
             let scale = view.scale
-            let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale))
+            let width = Int(saturating: ceil(size.width * scale)), height = Int(saturating: ceil(size.height * scale))
             func pixels(_ draw: (CGContext) -> Void) throws -> [UInt8] {
                 var bytes = [UInt8](repeating: 0, count: width * height * 4)
-                let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), file: file, line: line)
+                let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), file: file, line: line)
                 context.translateBy(x: 0, y: CGFloat(height))
                 context.scaleBy(x: scale, y: -scale)
                 context.setAllowsFontSmoothing(false)
@@ -119,7 +119,7 @@ final class ScrollCompositorHandoffTests: XCTestCase {
                     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
                     for (name, bytes) in [("expected", expected), ("actual", actual)] {
                         let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
-                        let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+                        let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
                         try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory + "/handoff-\(line)-\(name).png"))
                     }
                     try renderer.dom.serialize(theme: "light").write(toFile: directory + "/handoff-\(line).html", atomically: true, encoding: .utf8)
@@ -185,7 +185,7 @@ final class ScrollCompositorHandoffTests: XCTestCase {
             for tile in owner.content.sublayers ?? [] {
                 let contents = try XCTUnwrap(WidgetSurfaceImage.image(of: tile))
                 XCTAssertEqual(CFGetTypeID(contents as CFTypeRef), CGImage.typeID)
-                let image = contents as! CGImage
+                let image = try XCTUnwrap(cfCast(contents, to: CGImage.self))
                 let scale = tile.contentsScale
                 let expected = try XCTUnwrap(document.copyScrollContent(attribute: WidgetDOM.idAttribute, value: "10", rect: tile.frame.insetBy(dx: -1 / scale, dy: -1 / scale), scale: scale))
                 XCTAssertEqual(image.width, expected.width)
@@ -330,7 +330,7 @@ final class ScrollCompositorHandoffTests: XCTestCase {
         XCTAssertEqual(harness.renderer.compositedElementIDs, [3])
         try harness.assertPixels()
         let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -20, wheel2: 0, wheel3: 0))
-        cg.setIntegerValueField(CGEventField(rawValue: 88)!, value: 1)
+        cg.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 88)), value: 1)
         let event = try XCTUnwrap(NSEvent(cgEvent: cg))
         XCTAssertTrue(harness.renderer.handleScroll(CGPoint(x: 50, y: 40), event: event))
         harness.send([])

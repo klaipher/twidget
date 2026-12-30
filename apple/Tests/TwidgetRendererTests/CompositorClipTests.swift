@@ -54,10 +54,10 @@ final class CompositorClipTests: XCTestCase {
         _ = document.layout(maxWidth: 200, preferredWidth: 200)
         var ink = CGRect.zero, box = CGRect.zero
         let image = try XCTUnwrap(document.copyImageOfElement(attribute: "data-x", value: "a", scale: 1, inkBounds: &ink, borderBox: &box))
-        let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let x = Int(box.minX - ink.minX) + 25, y = Int(box.minY - ink.minY) + 20
+        let x = Int(saturating: box.minX - ink.minX) + 25, y = Int(saturating: box.minY - ink.minY) + 20
         let offset = (y * image.width + x) * 4
         XCTAssertEqual(pixels[offset], 255)
         XCTAssertEqual(pixels[offset + 1], 0)
@@ -83,7 +83,7 @@ final class CompositorClipTests: XCTestCase {
                 _ = document.layout(maxWidth: 200, preferredWidth: 200)
                 var ink = CGRect.zero, box = CGRect.zero
                 let image = try XCTUnwrap(document.copyImageOfElement(attribute: "id", value: "cell", scale: 4, inkBounds: &ink, borderBox: &box))
-                let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                 context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
                 let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
                 return (ink, Array(UnsafeBufferPointer(start: data, count: image.width * image.height * 4)))
@@ -105,7 +105,7 @@ final class CompositorClipTests: XCTestCase {
         XCTAssertTrue(ink.contains(box))
         XCTAssertGreaterThan(ink.width, box.width)
         XCTAssertLessThan(reserved.width, box.width + 40)
-        XCTAssertLessThanOrEqual(Int(ceil(reserved.width * 4) * ceil(reserved.height * 4)) * 250, WidgetCompositor.maxPixels)
+        XCTAssertLessThanOrEqual(Int(saturating: ceil(reserved.width * 4) * ceil(reserved.height * 4)) * 250, WidgetCompositor.maxPixels)
         XCTAssertEqual(CGFloat(image.width), ink.width * 4)
     }
 

@@ -19,20 +19,20 @@ final class ScrollPaddingTests: XCTestCase {
                     document.setScrollContentExclusions(["list"], attribute: "id")
                     let base = try XCTUnwrap(document.copyImage(maxWidth: 240, rect: page, scale: scale))
                     let tile = try XCTUnwrap(document.copyScrollContent(attribute: "id", value: "list", rect: CGRect(origin: offset, size: viewport.size), scale: scale))
-                    let composed = try XCTUnwrap(CGContext(data: nil, width: reference.width, height: reference.height, bitsPerComponent: 8, bytesPerRow: reference.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    let composed = try XCTUnwrap(CGContext(data: nil, width: reference.width, height: reference.height, bitsPerComponent: 8, bytesPerRow: reference.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                     composed.draw(base, in: CGRect(x: 0, y: 0, width: reference.width, height: reference.height))
                     composed.draw(tile, in: CGRect(x: viewport.minX * scale, y: (page.height - viewport.maxY) * scale, width: viewport.width * scale, height: viewport.height * scale))
                     let actual = try XCTUnwrap(composed.makeImage())
-                    let a = bytes(reference), b = bytes(actual)
+                    let a = try bytes(reference), b = try bytes(actual)
                     XCTAssertEqual(zip(a, b).filter { $0 != $1 }.count, 0, "padding=\(padding) scale=\(scale) offset=\(offset)")
                 }
             }
         }
     }
 
-    private func bytes(_ image: CGImage) -> [UInt8] {
+    private func bytes(_ image: CGImage) throws -> [UInt8] {
         var result = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        let context = CGContext(data: &result, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let context = try XCTUnwrap(CGContext(data: &result, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return result
     }

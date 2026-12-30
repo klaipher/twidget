@@ -11,7 +11,7 @@ final class WidgetFormInputTests: XCTestCase {
         }
     }
 
-    private func make(_ ops: [[String: Any]]) -> (LiteHTMLWidgetRenderer, NSWindow, () -> [[String: Any]]) {
+    private func make(_ ops: [[String: Any]]) throws -> (LiteHTMLWidgetRenderer, NSWindow, () -> [[String: Any]]) {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -27,29 +27,29 @@ final class WidgetFormInputTests: XCTestCase {
         window.contentView?.addSubview(renderer.view)
         renderer.load()
         let base: [[String: Any]] = [["op": "el", "id": 2, "tag": "html", "attrs": [], "adopt": "html"], ["op": "el", "id": 7, "tag": "body", "attrs": [], "adopt": "body"]]
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": base + ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": base + ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
         pump(2, until: { renderer.elementBounds().count > 2 })
         return (renderer, window, { events })
     }
 
-    private func click(_ renderer: LiteHTMLWidgetRenderer, _ id: Int) {
+    private func click(_ renderer: LiteHTMLWidgetRenderer, _ id: Int) throws {
         let box = renderer.elementBounds()[id] ?? .zero
         let point = CGPoint(x: box.midX, y: box.midY)
-        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: renderer.view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: renderer.view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         renderer.handleMouseDown(point, event: event)
     }
 
     func testTextareaScrollSurvivesBlurAndRefocusAndAcceptsScriptUpdates() throws {
         let value = (1...16).map { String(format: "Line %02d — scroll test", $0) }.joined(separator: "\n")
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "display:block;box-sizing:border-box;width:260px;height:120px;padding:10px;border:2px solid blue;margin-top:97.92px;font:16px/24px Courier"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": value]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let editor = try XCTUnwrap(view.formEditor?.textView)
         editor.moveToEndOfDocument(nil)
@@ -62,7 +62,7 @@ final class WidgetFormInputTests: XCTestCase {
         renderer.endEditing()
         pump(1, until: { view.formEditor == nil })
         XCTAssertEqual(renderer.scrolling.offset(10).y, offset, accuracy: 0.5)
-        click(renderer, 10)
+        try click(renderer, 10)
         pump(2, until: { view.formEditor?.textView != nil })
         let restored = try XCTUnwrap(view.formEditor?.textView?.enclosingScrollView)
         pump(0.1)
@@ -75,7 +75,7 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testFirstTextareaClickPlacesCaretAtTheClickedLine() throws {
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "display:block;width:200px;height:96px;padding:10px;border:0;font:16px/24px Courier"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "alpha\nbravo\ncharlie"]
@@ -85,7 +85,7 @@ final class WidgetFormInputTests: XCTestCase {
         let point = CGPoint(x: box.minX + 12, y: box.minY + 46)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         renderer.handleMouseDown(point, event: event)
-        let view = renderer.view as! WidgetDocumentView
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let text = try XCTUnwrap(view.formEditor?.textView)
         XCTAssertEqual(text.selectedRange(), NSRange(location: 6, length: 0))
@@ -96,7 +96,7 @@ final class WidgetFormInputTests: XCTestCase {
 
     func testTextareaTrailingNewlineKeepsLastLineScrollable() throws {
         let value = (1...16).map { "Line \($0)" }.joined(separator: "\n") + "\n"
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "display:block;width:200px;height:96px;padding:10px;font:16px/24px Courier"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": value]
@@ -105,8 +105,8 @@ final class WidgetFormInputTests: XCTestCase {
         renderer.send("{\"type\":\"ops\",\"ops\":[{\"op\":\"prop\",\"id\":10,\"name\":\"scrollTop\",\"value\":1000}]}")
         pump(1, until: { renderer.scrolling.offset(10).y > 300 })
         XCTAssertEqual(renderer.scrolling.offset(10).y, 312, accuracy: 0.5)
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let text = try XCTUnwrap(view.formEditor?.textView)
         text.moveToEndOfDocument(nil)
@@ -116,27 +116,27 @@ final class WidgetFormInputTests: XCTestCase {
 
     func testFirstPointerDragSelectsTextInInputsAndTextareas() throws {
         for tag in ["input", "textarea"] {
-            let (renderer, window, _) = make([
+            let (renderer, window, _) = try make([
                 ["op": "el", "id": 10, "tag": tag, "attrs": [["style", "display:block;width:240px;height:48px;padding:10px;border:0;font:16px/24px Courier"]]],
                 ["op": "ins", "parent": 7, "id": 10],
                 ["op": "prop", "id": 10, "name": "value", "value": "alpha bravo charlie"]
             ])
             defer { renderer.destroy(); window.orderOut(nil) }
             let box = try XCTUnwrap(renderer.elementBounds()[10])
-            let advance = ("a" as NSString).size(withAttributes: [.font: NSFont(name: "Courier", size: 16)!]).width
+            let advance = ("a" as NSString).size(withAttributes: [.font: try XCTUnwrap(NSFont(name: "Courier", size: 16))]).width
             let start = CGPoint(x: box.minX + 10 + 6 * advance, y: tag == "input" ? box.midY : box.minY + 22)
             let end = CGPoint(x: box.minX + 10 + 11 * advance, y: start.y)
-            func event(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
-                return NSEvent.mouseEvent(with: type, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+                return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             }
-            renderer.handleMouseDown(start, event: event(.leftMouseDown, start))
-            let view = renderer.view as! WidgetDocumentView
+            renderer.handleMouseDown(start, event: try event(.leftMouseDown, start))
+            let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
             pump(2, until: { view.formEditor != nil })
             let editor = try XCTUnwrap(view.formEditor)
             let text = try XCTUnwrap(editor.textView ?? editor.field?.currentEditor() as? NSTextView)
-            renderer.handleMouseDragged(end, event: event(.leftMouseDragged, end))
+            renderer.handleMouseDragged(end, event: try event(.leftMouseDragged, end))
             pump(1, until: { text.selectedRange().length > 0 })
-            renderer.handleMouseUp(end, event: event(.leftMouseUp, end))
+            renderer.handleMouseUp(end, event: try event(.leftMouseUp, end))
             XCTAssertEqual(text.selectedRange(), NSRange(location: 6, length: 5), tag)
             text.insertText("DRAG", replacementRange: text.selectedRange())
             pump(1, until: { renderer.dom.node(10)?.formValue == "alpha DRAG charlie" })
@@ -145,14 +145,14 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testReadOnlyInputAllowsPointerSelection() throws {
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "input", "attrs": [["readonly", ""], ["style", "display:block;width:200px;height:32px;font:16px/24px Courier"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "select this text"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         let field = try XCTUnwrap(view.formEditor?.field)
         XCTAssertTrue(field.isSelectable)
@@ -165,18 +165,18 @@ final class WidgetFormInputTests: XCTestCase {
     func testInitialMultipleClicksSelectWordsAndParagraphs() throws {
         for clicks in [2, 3] {
             let value = "alpha bravo charlie\ndelta echo foxtrot"
-            let (renderer, window, _) = make([
+            let (renderer, window, _) = try make([
                 ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "display:block;width:240px;height:96px;padding:10px;border:0;font:16px/24px Courier"]]],
                 ["op": "ins", "parent": 7, "id": 10],
                 ["op": "prop", "id": 10, "name": "value", "value": value]
             ])
             defer { renderer.destroy(); window.orderOut(nil) }
             let box = try XCTUnwrap(renderer.elementBounds()[10])
-            let advance = ("a" as NSString).size(withAttributes: [.font: NSFont(name: "Courier", size: 16)!]).width
+            let advance = ("a" as NSString).size(withAttributes: [.font: try XCTUnwrap(NSFont(name: "Courier", size: 16))]).width
             let point = CGPoint(x: box.minX + 10 + 8 * advance, y: box.minY + 22)
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
             renderer.handleMouseDown(point, event: event)
-            let view = renderer.view as! WidgetDocumentView
+            let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
             pump(2, until: { view.formEditor?.textView != nil })
             let text = try XCTUnwrap(view.formEditor?.textView)
             XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), clicks == 2 ? "bravo" : "alpha bravo charlie\n")
@@ -185,7 +185,7 @@ final class WidgetFormInputTests: XCTestCase {
 
     func testTextareaScrollClampsAfterContentShrinks() throws {
         let value = (1...16).map { "Line \($0)" }.joined(separator: "\n")
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "display:block;width:200px;height:96px;padding:10px;font:16px/24px Courier"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": value]
@@ -194,8 +194,8 @@ final class WidgetFormInputTests: XCTestCase {
         renderer.send("{\"type\":\"ops\",\"ops\":[{\"op\":\"prop\",\"id\":10,\"name\":\"scrollTop\",\"value\":1000}]}")
         pump(1, until: { renderer.scrolling.offset(10).y > 200 })
         XCTAssertEqual(renderer.scrolling.offset(10).y, 288, accuracy: 0.5)
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let text = try XCTUnwrap(view.formEditor?.textView)
         text.selectAll(nil)
@@ -208,12 +208,12 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testNativeClicksRequestSandboxDefaultActions() throws {
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "button", "attrs": [["type", "submit"], ["style", "width:100px;height:40px"]]],
             ["op": "ins", "parent": 7, "id": 10]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
+        try click(renderer, 10)
         let box = try XCTUnwrap(renderer.elementBounds()[10])
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
         renderer.handleMouseUp(CGPoint(x: box.midX, y: box.midY), event: event)
@@ -224,15 +224,15 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testTextareaEnterWaitsForCancellationAndIgnoresStaleReplies() throws {
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:200px;height:80px"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "hello"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
         renderer.listened = ["keyup"]
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         let editor = try XCTUnwrap(view.formEditor)
         let text = try XCTUnwrap(editor.textView as? WidgetEditorTextView)
@@ -259,14 +259,14 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testTextareaEnterFallsBackWhenTheScriptNeverReplies() throws {
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:200px;height:80px"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "hello"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         let editor = try XCTUnwrap(view.formEditor)
         let text = try XCTUnwrap(editor.textView as? WidgetEditorTextView)
@@ -282,14 +282,14 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testTextareaEnterReplacesSelectionBeforeQueuedTyping() throws {
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:200px;height:80px"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "a😀b"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         let editor = try XCTUnwrap(view.formEditor)
         let text = try XCTUnwrap(editor.textView as? WidgetEditorTextView)
@@ -321,15 +321,15 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertEqual(text.string, "replacement\n")
     }
 
-    func testRangeDragClampsSnapsAndCommitsOnceOutsideTheControl() {
-        let (renderer, window, events) = make([
+    func testRangeDragClampsSnapsAndCommitsOnceOutsideTheControl() throws {
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "input", "attrs": [["type", "range"], ["min", "10"], ["max", "90"], ["step", "10"], ["value", "50"], ["style", "width:200px"]]],
             ["op": "ins", "parent": 7, "id": 10]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let event = NSEvent.mouseEvent(with: .leftMouseDragged, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        let box = renderer.elementBounds()[10]!
+        try click(renderer, 10)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDragged, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let box = try XCTUnwrap(renderer.elementBounds()[10])
         renderer.handleMouseDragged(CGPoint(x: box.minX + 130, y: box.midY), event: event)
         XCTAssertEqual(renderer.dom.node(10)?.formValue, "60")
         renderer.handleMouseDragged(CGPoint(x: -100, y: 200), event: event)
@@ -342,33 +342,33 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertEqual(renderer.dom.node(10)?.formValue, "90")
     }
 
-    func testDisabledRangeDoesNotChange() {
-        let (renderer, window, events) = make([
+    func testDisabledRangeDoesNotChange() throws {
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "input", "attrs": [["type", "range"], ["disabled", ""], ["value", "25"]]],
             ["op": "ins", "parent": 7, "id": 10]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
+        try click(renderer, 10)
         renderer.finishRange(at: CGPoint(x: 500, y: 100))
         XCTAssertNil(renderer.dom.node(10)?.formValue)
         XCTAssertFalse(events().contains { $0["type"] as? String == "input" })
     }
 
-    func testPointerCaptureDeliversReleaseOutsideAndResetsForNextGesture() {
-        let (renderer, window, events) = make([
+    func testPointerCaptureDeliversReleaseOutsideAndResetsForNextGesture() throws {
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "div", "attrs": [["style", "width:100px;height:60px"]]],
             ["op": "ins", "parent": 7, "id": 10]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
         renderer.listened = ["pointerdown", "pointermove", "pointerup"]
-        click(renderer, 10)
+        try click(renderer, 10)
         renderer.send("{\"type\":\"ops\",\"ops\":[{\"op\":\"call\",\"id\":10,\"method\":\"setPointerCapture\",\"args\":[1]}]}")
-        let event = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
         renderer.handleMouseDragged(CGPoint(x: 500, y: 500), event: event)
         renderer.handleMouseUp(CGPoint(x: 500, y: 500), event: event)
         XCTAssertEqual(events().last { $0["type"] as? String == "pointermove" }?["targetId"] as? Int, 10)
         let types = events().compactMap { $0["type"] as? String }
-        XCTAssertLessThan(types.lastIndex(of: "pointermove")!, types.lastIndex(of: "pointerup")!)
+        XCTAssertLessThan(try XCTUnwrap(types.lastIndex(of: "pointermove")), try XCTUnwrap(types.lastIndex(of: "pointerup")))
         XCTAssertEqual(events().last { $0["type"] as? String == "pointerup" }?["targetId"] as? Int, 10)
         XCTAssertEqual(events().filter { $0["type"] as? String == "lostpointercapture" }.count, 1)
         renderer.handleMouseDown(CGPoint(x: 300, y: 200), event: event)
@@ -377,14 +377,14 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testNumberInputKeepsItsColorsAndEditorWhileTyping() throws {
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "input", "attrs": [["type", "number"], ["placeholder", "Calories"], ["style", "color:rgb(220,230,240);background:#292929;padding:12px;border:0;border-radius:12px"]]],
             ["op": "ins", "parent": 7, "id": 10, "before": NSNull()],
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
         window.appearance = NSAppearance(named: .darkAqua)
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.field?.currentEditor() != nil })
         let editor = try XCTUnwrap(view.formEditor?.field?.currentEditor() as? NSTextView)
         let color = NSColor(srgbRed: 220 / 255.0, green: 230 / 255.0, blue: 240 / 255.0, alpha: 1)
@@ -405,14 +405,14 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testTextareaEditorUsesRenderedFontAndLineSpacing() throws {
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:250px;height:150px;font:16px/24px monospace;color:rgb(220,230,240)"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "one\ntwo\nthree"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let editor = try XCTUnwrap(view.formEditor?.textView)
         let layout = try XCTUnwrap(editor.layoutManager)
@@ -438,7 +438,7 @@ final class WidgetFormInputTests: XCTestCase {
             ["op": "style", "id": 10, "name": "line-height", "value": "30px"],
             ["op": "style", "id": 10, "name": "text-align", "value": "right"]
         ]])
-        renderer.send(String(data: data, encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
         pump(1, until: { editor.font?.familyName == "Times" })
         layout.ensureLayout(for: container)
         XCTAssertTrue(view.formEditor?.textView === editor)
@@ -451,7 +451,7 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertEqual(updatedSecond.minY - updatedFirst.minY, 30, accuracy: 0.01)
         try assertBaseline()
         let replacement = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": [["op": "prop", "id": 10, "name": "value", "value": "new\nlines"]]])
-        renderer.send(String(data: replacement, encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: replacement, encoding: .utf8)))
         pump(1, until: { editor.string == "new\nlines" })
         layout.ensureLayout(for: container)
         let replacedFirst = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
@@ -466,7 +466,7 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertEqual((editor.typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight, 30)
         for readOnly in [true, false] {
             let change = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": [["op": readOnly ? "attr" : "rattr", "id": 10, "name": "readonly", "value": ""]]])
-            renderer.send(String(data: change, encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: change, encoding: .utf8)))
             pump(1, until: { editor.isEditable == !readOnly })
             XCTAssertEqual(editor.isEditable, !readOnly)
             XCTAssertTrue(window.firstResponder === editor)
@@ -474,20 +474,20 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testFocusedTextareaFollowsColorChangesWithoutLosingSelection() throws {
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:250px;height:100px;color:rgb(220,230,240)"]]],
             ["op": "ins", "parent": 7, "id": 10],
             ["op": "prop", "id": 10, "name": "value", "value": "Color changes"]
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 10)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor?.textView != nil })
         let editor = try XCTUnwrap(view.formEditor?.textView)
         editor.setSelectedRange(NSRange(location: 6, length: 7))
         for (css, expected) in [("rgb(20,180,80)", NSColor(srgbRed: 20 / 255.0, green: 180 / 255.0, blue: 80 / 255.0, alpha: 1)), ("rgba(80,100,220,0.4)", NSColor(srgbRed: 80 / 255.0, green: 100 / 255.0, blue: 220 / 255.0, alpha: 0.4)), ("transparent", NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0))] {
             let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": [["op": "style", "id": 10, "name": "color", "value": css]]])
-            renderer.send(String(data: data, encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
             pump(1, until: { editor.textColor?.usingColorSpace(.sRGB) == expected })
             XCTAssertEqual(editor.textColor?.usingColorSpace(.sRGB), expected)
             XCTAssertEqual(editor.insertionPointColor.usingColorSpace(.sRGB), expected)
@@ -499,7 +499,7 @@ final class WidgetFormInputTests: XCTestCase {
             ["op": "style", "id": 7, "name": "color", "value": "rgb(40,80,160)"],
             ["op": "style", "id": 10, "name": "color", "value": "inherit"]
         ]])
-        renderer.send(String(data: inherited, encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: inherited, encoding: .utf8)))
         let inheritedColor = NSColor(srgbRed: 40 / 255.0, green: 80 / 255.0, blue: 160 / 255.0, alpha: 1)
         pump(1, until: { editor.textColor?.usingColorSpace(.sRGB) == inheritedColor })
         XCTAssertEqual(editor.textColor?.usingColorSpace(.sRGB), inheritedColor)
@@ -512,14 +512,14 @@ final class WidgetFormInputTests: XCTestCase {
 
     func testTextareaBaselinesMatchRasterAcrossFonts() throws {
         for fontCSS in ["16px/normal system-ui", "600 15px/1.35 ui-rounded,-apple-system", "italic 20px/32px serif", "12px/10px monospace"] {
-            let (renderer, window, _) = make([
+            let (renderer, window, _) = try make([
                 ["op": "el", "id": 10, "tag": "textarea", "attrs": [["style", "width:250px;height:150px;font:\(fontCSS)"]]],
                 ["op": "ins", "parent": 7, "id": 10],
                 ["op": "prop", "id": 10, "name": "value", "value": "one\ntwo"]
             ])
             defer { renderer.destroy(); window.orderOut(nil) }
-            click(renderer, 10)
-            let view = renderer.view as! WidgetDocumentView
+            try click(renderer, 10)
+            let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
             pump(2, until: { view.formEditor?.textView != nil })
             let editor = try XCTUnwrap(view.formEditor?.textView)
             let font = try XCTUnwrap(editor.font)
@@ -540,7 +540,7 @@ final class WidgetFormInputTests: XCTestCase {
     }
 
     func testEditorClipDoesNotInterceptButtonsOutsideTheTextField() throws {
-        let (renderer, window, _) = make([
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 30, "tag": "div", "attrs": [["style", "height:180px;overflow:auto"]]],
             ["op": "ins", "id": 30, "parent": 7],
             ["op": "el", "id": 31, "tag": "textarea", "attrs": [["style", "display:block;width:200px;height:40px"]]],
@@ -549,7 +549,7 @@ final class WidgetFormInputTests: XCTestCase {
             ["op": "ins", "id": 32, "parent": 30],
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 31)
+        try click(renderer, 31)
         let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         XCTAssertNotNil(view.formEditor)
@@ -561,7 +561,7 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertFalse(view.hitTest(fieldPoint) === view)
     }
 
-    func testChoosingFromTheSelectMenuSetsTheValueAndDispatchesInputAndChange() {
+    func testChoosingFromTheSelectMenuSetsTheValueAndDispatchesInputAndChange() throws {
         let previous = WidgetRendererEnvironment.presentMenu
         defer { WidgetRendererEnvironment.presentMenu = previous }
         var shown: [WidgetMenuItem] = []
@@ -569,7 +569,7 @@ final class WidgetFormInputTests: XCTestCase {
             shown = items
             completion(items.firstIndex { $0.title == "Blue" })
         }
-        let (renderer, window, events) = make([
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 10, "tag": "select", "attrs": []], ["op": "ins", "parent": 7, "id": 10, "before": NSNull()],
             ["op": "el", "id": 11, "tag": "option", "attrs": [["value", "r"]]], ["op": "ins", "parent": 10, "id": 11, "before": NSNull()],
             ["op": "text", "id": 12, "data": "Red"], ["op": "ins", "parent": 11, "id": 12, "before": NSNull()],
@@ -580,7 +580,7 @@ final class WidgetFormInputTests: XCTestCase {
             ["op": "text", "id": 17, "data": "Blue"], ["op": "ins", "parent": 16, "id": 17, "before": NSNull()],
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 10)
+        try click(renderer, 10)
         pump(2, until: { events().contains { $0["type"] as? String == "change" } })
         XCTAssertEqual(shown.map { $0.kind }, [.option, .separator, .header, .option, .option])
         XCTAssertEqual(shown.filter { $0.kind == .option }.map { $0.enabled }, [true, false, true])
@@ -589,17 +589,17 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertEqual(form.map { $0["type"] as? String }, ["input", "change"])
         XCTAssertEqual(form.last?["value"] as? String, "b")
         XCTAssertEqual(form.last?["selectedIndex"] as? Int, 2)
-        XCTAssertEqual(WidgetDOM.selectedIndex(of: renderer.dom.node(10)!), 2)
+        XCTAssertEqual(WidgetDOM.selectedIndex(of: try XCTUnwrap(renderer.dom.node(10))), 2)
         XCTAssertTrue(renderer.dom.serialize(theme: "light").contains("value=\"b\" selected"))
         shown = []
-        let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!
+        let space = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
         renderer.handleKey("keydown", event: WidgetKeyEvent(space))
         pump(1, until: { !shown.isEmpty })
         XCTAssertEqual(shown.first { $0.selected }?.title, "Blue")
     }
 
-    func testAnEditorInsideAScrollerFollowsItsOffsetAndIsClippedToIt() {
-        let (renderer, window, _) = make([
+    func testAnEditorInsideAScrollerFollowsItsOffsetAndIsClippedToIt() throws {
+        let (renderer, window, _) = try make([
             ["op": "el", "id": 30, "tag": "div", "attrs": [["style", "overflow:auto;height:60px;margin-top:20px"]]], ["op": "ins", "parent": 7, "id": 30, "before": NSNull()],
             ["op": "el", "id": 31, "tag": "div", "attrs": [["style", "height:40px"]]], ["op": "ins", "parent": 30, "id": 31, "before": NSNull()],
             ["op": "el", "id": 32, "tag": "input", "attrs": [["value", "x"]]], ["op": "ins", "parent": 30, "id": 32, "before": NSNull()],
@@ -608,12 +608,12 @@ final class WidgetFormInputTests: XCTestCase {
         defer { renderer.destroy(); window.orderOut(nil) }
         renderer.send("{\"type\":\"ops\",\"ops\":[{\"op\":\"prop\",\"id\":30,\"name\":\"scrollTop\",\"value\":30}]}")
         pump(1, until: { renderer.scrolling.offset(30).y == 30 })
-        let laid = renderer.elementBounds()[32]!
-        let box = renderer.scrolling.geometries[30]!.viewport
+        let laid = try XCTUnwrap(renderer.elementBounds()[32])
+        let box = try XCTUnwrap(renderer.scrolling.geometries[30]).viewport
         let point = CGPoint(x: laid.midX, y: laid.midY)
-        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: renderer.view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         renderer.handleMouseDown(point, event: event)
-        let view = renderer.view as! WidgetDocumentView
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         guard let editor = view.formEditor else {
             return XCTFail("no editor")
@@ -627,18 +627,18 @@ final class WidgetFormInputTests: XCTestCase {
         XCTAssertTrue(editor.container.isHidden)
     }
 
-    func testTypingIntoAnInputUpdatesTheDOMAndDispatchesInputThenSubmitAndChangeOnBlur() {
-        let (renderer, window, events) = make([
+    func testTypingIntoAnInputUpdatesTheDOMAndDispatchesInputThenSubmitAndChangeOnBlur() throws {
+        let (renderer, window, events) = try make([
             ["op": "el", "id": 20, "tag": "form", "attrs": []], ["op": "ins", "parent": 7, "id": 20, "before": NSNull()],
             ["op": "el", "id": 21, "tag": "input", "attrs": [["placeholder", "Name"], ["maxlength", "8"]]], ["op": "ins", "parent": 20, "id": 21, "before": NSNull()],
             ["op": "el", "id": 22, "tag": "input", "attrs": [["type", "password"]]], ["op": "ins", "parent": 20, "id": 22, "before": NSNull()],
         ])
         defer { renderer.destroy(); window.orderOut(nil) }
-        click(renderer, 22)
+        try click(renderer, 22)
         pump(0.2)
         XCTAssertNil((renderer.view as? WidgetDocumentView)?.formEditor)
-        click(renderer, 21)
-        let view = renderer.view as! WidgetDocumentView
+        try click(renderer, 21)
+        let view = try XCTUnwrap(renderer.view as? WidgetDocumentView)
         pump(2, until: { view.formEditor != nil })
         guard let field = view.formEditor?.field else {
             return XCTFail("no editor")

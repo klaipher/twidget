@@ -87,10 +87,10 @@ final class WidgetInFlightPresentationTests: XCTestCase {
         return try XCTUnwrap(completed, "Native capture did not complete").get()
     }
 
-    private func surfaceImage(_ value: Any?) -> CGImage? {
+    private func surfaceImage(_ value: Any?) throws -> CGImage? {
         guard let value = value else { return nil }
         let object = value as CFTypeRef
-        if CFGetTypeID(object) == CGImage.typeID { let image = value as! CGImage; return image }
+        if CFGetTypeID(object) == CGImage.typeID { let image = try XCTUnwrap(cfCast(value, to: CGImage.self)); return image }
         guard CFGetTypeID(object) == IOSurfaceGetTypeID() else { return nil }
         let surface = unsafeBitCast(value as AnyObject, to: IOSurfaceRef.self)
         IOSurfaceLock(surface, .readOnly, nil)
@@ -98,19 +98,19 @@ final class WidgetInFlightPresentationTests: XCTestCase {
         let width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface), row = IOSurfaceGetBytesPerRow(surface)
         let data = Data(bytes: IOSurfaceGetBaseAddress(surface), count: row * height) as CFData
         guard let provider = CGDataProvider(data: data) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     private func preparedPixels(_ session: Session) throws -> NSBitmapImageRep {
         let view = session.renderer.documentView
         let size = view.size
         let scale: CGFloat = 2
-        let context = try XCTUnwrap(CGContext(data: nil, width: Int(ceil(size.width * scale)), height: Int(ceil(size.height * scale)), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(CGContext(data: nil, width: Int(saturating: ceil(size.width * scale)), height: Int(saturating: ceil(size.height * scale)), bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale))
         context.translateBy(x: 0, y: size.height * scale)
         context.scaleBy(x: scale, y: -scale)
-        func paint(_ layer: CALayer) {
+        func paint(_ layer: CALayer) throws {
             guard !layer.isHidden, layer.opacity > 0 else { return }
             context.saveGState()
             context.translateBy(x: layer.position.x, y: layer.position.y)
@@ -118,24 +118,24 @@ final class WidgetInFlightPresentationTests: XCTestCase {
             context.translateBy(x: -layer.anchorPoint.x * layer.bounds.width, y: -layer.anchorPoint.y * layer.bounds.height)
             if layer.masksToBounds { context.clip(to: CGRect(origin: .zero, size: layer.bounds.size)) }
             context.setAlpha(CGFloat(layer.opacity))
-            if let image = surfaceImage(layer.contents) {
+            if let image = try surfaceImage(layer.contents) {
                 context.saveGState()
                 context.translateBy(x: 0, y: layer.bounds.height)
                 context.scaleBy(x: 1, y: -1)
                 context.draw(image, in: CGRect(origin: .zero, size: layer.bounds.size))
                 context.restoreGState()
             }
-            for child in (layer.sublayers ?? []).sorted(by: { $0.zPosition < $1.zPosition }) { paint(child) }
+            for child in (layer.sublayers ?? []).sorted(by: { $0.zPosition < $1.zPosition }) { try paint(child) }
             context.restoreGState()
         }
-        paint(try XCTUnwrap(view.contentLayer))
+        try paint(try XCTUnwrap(view.contentLayer))
         return NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
     }
 
     private func composedPixels(_ session: Session) throws -> NSBitmapImageRep {
         let image = try XCTUnwrap(session.renderer.snapshot())
         let source = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-        let context = try XCTUnwrap(CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: source.width, height: source.height))
         context.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
@@ -146,8 +146,8 @@ final class WidgetInFlightPresentationTests: XCTestCase {
         let scale = CGFloat(bitmap.pixelsWide) / width
         var count = 0
         var bounds = CGRect.null
-        let left = max(0, Int(floor(rect.minX * scale))), right = min(bitmap.pixelsWide, Int(ceil(rect.maxX * scale)))
-        let top = max(0, Int(floor(rect.minY * scale))), bottom = min(bitmap.pixelsHigh, Int(ceil(rect.maxY * scale)))
+        let left = max(0, Int(saturating: floor(rect.minX * scale))), right = min(bitmap.pixelsWide, Int(saturating: ceil(rect.maxX * scale)))
+        let top = max(0, Int(saturating: floor(rect.minY * scale))), bottom = min(bitmap.pixelsHigh, Int(saturating: ceil(rect.maxY * scale)))
         guard left < right, top < bottom else { return (0, .null) }
         guard bitmap.bitsPerSample == 8, bitmap.samplesPerPixel == 4, let bytes = bitmap.bitmapData else { return (0, .null) }
         let first = bitmap.bitmapFormat.contains(.alphaFirst) ? 1 : 0
@@ -180,7 +180,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["TW_INFLIGHT_OUTPUT"] else { return }
         let root = URL(fileURLWithPath: directory).appendingPathComponent(session.name)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent("\(Int(session.width))-action\(action)-\(time)ms-\(kind).png"))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: root.appendingPathComponent("\(Int(saturating: session.width))-action\(action)-\(time)ms-\(kind).png"))
     }
 
     private func check(_ session: Session, actions: [String], header: String, controls: String?, selectors: [String], verify: ([String: CGRect], NSBitmapImageRep) throws -> Void) throws {
@@ -210,7 +210,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
                 }
             }
             for frame in frames {
-                let currentHeader = frame.boxes[header]!
+                let currentHeader = try XCTUnwrap(frame.boxes[header])
                 let label = "\(session.name) action\(action) target\(frame.time) actual\(String(format: "%.1f", frame.elapsed))ms"
                 XCTAssertLessThanOrEqual(frame.elapsed - Double(frame.time), 25, label + ": sampling deadline")
                 XCTAssertEqual(currentHeader, initial.0, label + ": header geometry")
@@ -234,12 +234,12 @@ final class WidgetInFlightPresentationTests: XCTestCase {
             let session = try Session("packing", width: width)
             defer { session.close() }
             try check(session, actions: ["[data-id='3'] .box", "[data-id='3'] .box", "[data-cat='docs']", "[data-cat='all']", "[data-cat='clothes']", "[data-cat='all']", "[data-id='3'] .box", "[data-cat='gear']", "[data-cat='all']"], header: "#root > .row", controls: "#cats", selectors: ["#root", "#items", ".item:first-child .box"]) { boxes, bitmap in
-                let root = boxes["#root"]!, items = boxes["#items"]!
+                let root = try XCTUnwrap(boxes["#root"]), items = try XCTUnwrap(boxes["#items"])
                 XCTAssertEqual(items.minX, root.minX, accuracy: 0.1)
                 XCTAssertEqual(items.maxX, root.maxX, accuracy: 0.1)
                 XCTAssertGreaterThanOrEqual(items.minX, 0)
                 XCTAssertLessThanOrEqual(items.maxX, width)
-                let box = boxes[".item:first-child .box"]!
+                let box = try XCTUnwrap(boxes[".item:first-child .box"])
                 XCTAssertEqual(box.width, 20, accuracy: 0.1)
                 XCTAssertEqual(box.height, 20, accuracy: 0.1)
                 let painted = self.ink(bitmap, rect: box.insetBy(dx: -1, dy: -1), width: width)
@@ -255,7 +255,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
             let session = try Session("phrasebook", width: width)
             defer { session.close() }
             try check(session, actions: ["[data-row='0']", "[data-cat='1']", "[data-cat='0']", "[data-row='0']", "[data-cat='2']", "[data-cat='0']", "[data-cat='3']", "[data-cat='0']"], header: "#v-list > .row:first-child", controls: "#cats", selectors: ["#rows", "#rows > .pr:first-child", "#rows > .pr:first-child > .row"]) { boxes, bitmap in
-                let rows = boxes["#rows"]!, row = boxes["#rows > .pr:first-child"]!, content = boxes["#rows > .pr:first-child > .row"]!
+                let rows = try XCTUnwrap(boxes["#rows"]), row = try XCTUnwrap(boxes["#rows > .pr:first-child"]), content = try XCTUnwrap(boxes["#rows > .pr:first-child > .row"])
                 XCTAssertEqual(row.minX, rows.minX, accuracy: 0.1)
                 XCTAssertEqual(row.maxX, rows.maxX, accuracy: 0.1)
                 XCTAssertEqual(content.minX - row.minX, 8, accuracy: 0.1)
@@ -276,7 +276,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
             let session = try Session("music-player", width: width)
             defer { session.close() }
             try check(session, actions: ["[data-action='queue']", "[data-action='next']", "[data-action='next']", "[data-action='queue']", "[data-action='queue']", "[data-action='prev']", "[data-action='play']", "[data-action='play']", "[data-action='queue']"], header: ".top", controls: ".ctl", selectors: ["#art", "#eq", "#list .q"]) { boxes, bitmap in
-                let art = boxes["#art"]!, canvas = boxes["#eq"]!, controls = boxes[".ctl"]!
+                let art = try XCTUnwrap(boxes["#art"]), canvas = try XCTUnwrap(boxes["#eq"]), controls = try XCTUnwrap(boxes[".ctl"])
                 if let rows = boxes["#list .q"], !rows.isEmpty {
                     XCTAssertGreaterThanOrEqual(rows.minX, 0)
                     XCTAssertLessThanOrEqual(rows.maxX, width)

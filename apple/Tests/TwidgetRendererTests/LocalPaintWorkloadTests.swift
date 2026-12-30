@@ -151,7 +151,7 @@ final class LocalPaintWorkloadTests: XCTestCase {
                     XCTFail("scroll tile has no CGImage", file: file, line: line)
                     throw NSError(domain: "LocalPaintWorkloadTests", code: 2)
                 }
-                let actual = contents as! CGImage
+                let actual = try XCTUnwrap(cfCast(contents, to: CGImage.self))
                 let expected = try XCTUnwrap(document.copyScrollContent(attribute: WidgetDOM.idAttribute, value: "5", rect: tile.frame.insetBy(dx: -1 / scale, dy: -1 / scale), scale: scale), file: file, line: line)
                 let actualBytes = try XCTUnwrap(actual.dataProvider?.data, file: file, line: line) as Data
                 let expectedBytes = try XCTUnwrap(expected.dataProvider?.data, file: file, line: line) as Data
@@ -184,7 +184,7 @@ final class LocalPaintWorkloadTests: XCTestCase {
                 fresh.show(renderer.scrolling.offset(id))
                 let width = max(viewport.width, content.width), height = max(viewport.height, content.height)
                 let tileSize = WidgetScrollLayer.tileSize
-                let columns = Int(ceil(width / tileSize.width)), rows = Int(ceil(height / tileSize.height))
+                let columns = Int(saturating: ceil(width / tileSize.width)), rows = Int(saturating: ceil(height / tileSize.height))
                 XCTAssertEqual(installed.tileCount, columns * rows, file: file, line: line)
                 for row in 0..<rows {
                     for column in 0..<columns {
@@ -206,7 +206,7 @@ final class LocalPaintWorkloadTests: XCTestCase {
                 scrollRoot.addSublayer(fresh.clip)
             }
             reference.setScrollContentExclusions(Set(renderer.scrolling.promotedIDs.map { String($0) }), attribute: WidgetDOM.idAttribute)
-            let width = Int(ceil(size.width * scale)), height = Int(ceil(size.height * scale))
+            let width = Int(saturating: ceil(size.width * scale)), height = Int(saturating: ceil(size.height * scale))
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB), file: file, line: line)
             func pixels(_ draw: (CGContext) -> Void) throws -> [UInt8] {
                 let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), file: file, line: line)

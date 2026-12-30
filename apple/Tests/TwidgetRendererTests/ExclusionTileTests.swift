@@ -10,12 +10,12 @@ final class ExclusionTileTests: XCTestCase {
         }
     }
 
-    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) {
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) throws {
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
     }
 
-    func testDemotedElementIsRedrawnIntoTilesThatOnlyPatchedANeighbour() {
+    func testDemotedElementIsRedrawnIntoTilesThatOnlyPatchedANeighbour() throws {
         _ = NSApplication.shared
         let verify = WidgetDocumentView.verify
         let layerTiles = WidgetDocumentView.layerTiles
@@ -34,7 +34,7 @@ final class ExclusionTileTests: XCTestCase {
         renderer.view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         window.contentView?.addSubview(renderer.view)
         renderer.load()
-        send(renderer, [
+        try send(renderer, [
             ["op": "el", "id": 1, "tag": "body", "attrs": [], "adopt": "body"],
             ["op": "el", "id": 2, "tag": "style", "attrs": []],
             ["op": "css", "id": 2, "text": "body { margin: 0; } .box { position: relative; height: 40px; overflow: hidden; } .slide { position: relative; width: 100px; height: 30px; background: #0a4; animation: in 250ms linear; } .tick { width: 100px; height: 10px; animation: blink 120ms linear infinite alternate; } @keyframes in { from { transform: translateX(400px); } to { transform: none; } } @keyframes blink { from { background-color: #f00; } to { background-color: #00f; } }"],

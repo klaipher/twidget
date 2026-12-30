@@ -114,13 +114,13 @@ final class HandoffBakeTests: XCTestCase {
         XCTAssertNil(CSSTransform.resolve("var(--x)") { _ in "var(--x)" })
     }
 
-    func testResolverSurvivesHostileInput() {
+    func testResolverSurvivesHostileInput() throws {
         var rng = SystemRandomNumberGenerator()
         let pieces = ["calc(", "var(--w", ")", "(", "*", "/", "+", "-", "1e308", "px", "deg", " ", ",", "var(--a)", "0", "nan", "%"]
         for _ in 0..<20000 {
             var text = ""
             for _ in 0..<Int.random(in: 1...40, using: &rng) {
-                text += pieces.randomElement(using: &rng)!
+                text += try XCTUnwrap(pieces.randomElement(using: &rng))
             }
             _ = CSSTransform.resolve(text) { $0 == "--a" ? "var(--a)" : "2" }
             _ = Calc.evaluate(text)

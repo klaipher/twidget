@@ -30,7 +30,7 @@ final class ScrollRasterExecutorTests: XCTestCase {
                 finished.signal()
             }
             finished.wait()
-            return result!
+            return result ?? body()
         }
 
         func sync<T>(_ body: () -> T) -> T {
@@ -120,7 +120,7 @@ final class ScrollRasterExecutorTests: XCTestCase {
 
     private func pixels(_ tile: CALayer) throws -> Data {
         let contents = try XCTUnwrap(WidgetSurfaceImage.image(of: tile))
-        let image = contents as! CGImage
+        let image = try XCTUnwrap(cfCast(contents, to: CGImage.self))
         return try XCTUnwrap(image.dataProvider?.data) as Data
     }
 
@@ -148,19 +148,19 @@ final class ScrollRasterExecutorTests: XCTestCase {
     func testAsyncRasterWaitsForItsBackgroundOwnerScheduler() throws {
         let owner = Owner()
         defer { owner.destroy() }
-        let initial = owner.sync { () -> Int in
+        let initial = try owner.sync { () -> Int in
             owner.document = document()
             owner.makeLayer(geometry)
             owner.layer?.update(signature: 1)
-            owner.layer?.ensureTiles(document: owner.document!, scale: 1.5, attribute: "id")
-            return owner.layer!.rasterCount
+            owner.layer?.ensureTiles(document: try XCTUnwrap(owner.document), scale: 1.5, attribute: "id")
+            return try XCTUnwrap(owner.layer).rasterCount
         }
         WidgetScrollLayer.queue.sync {}
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         XCTAssertGreaterThan(owner.heldCount, 0)
-        owner.sync {
+        try owner.sync {
             XCTAssertEqual(owner.layer?.rasterCount, initial)
-            XCTAssertGreaterThan(owner.layer!.tileCount, initial)
+            XCTAssertGreaterThan(try XCTUnwrap(owner.layer).tileCount, initial)
             XCTAssertEqual(owner.completed, 0)
         }
         owner.drain()
@@ -201,24 +201,24 @@ final class ScrollRasterExecutorTests: XCTestCase {
             XCTAssertGreaterThan(owner.heldCount, 0)
             owner.sync { XCTAssertEqual(owner.layer?.rasterCount, initial) }
             owner.drain()
-            owner.sync {
-                let expected = owner.layer!.tileCount + (changedInside ? initial : 0)
+            try owner.sync {
+                let expected = try XCTUnwrap(owner.layer).tileCount + (changedInside ? initial : 0)
                 XCTAssertEqual(owner.layer?.rasterCount, expected)
-                XCTAssertGreaterThan(owner.completed, owner.layer!.tileCount - initial)
+                XCTAssertGreaterThan(owner.completed, try XCTUnwrap(owner.layer).tileCount - initial)
             }
             try verifyLatestPixels(owner)
         }
     }
 
-    func testTeardownBeforeHeldCompletionDoesNotRetainOrResurrectLayer() {
+    func testTeardownBeforeHeldCompletionDoesNotRetainOrResurrectLayer() throws {
         let owner = Owner()
         weak var retired: WidgetScrollLayer?
-        owner.sync {
+        try owner.sync {
             owner.document = document()
             owner.makeLayer(geometry)
             retired = owner.layer
             owner.layer?.update(signature: 1)
-            owner.layer?.ensureTiles(document: owner.document!, scale: 1, attribute: "id")
+            owner.layer?.ensureTiles(document: try XCTUnwrap(owner.document), scale: 1, attribute: "id")
         }
         WidgetScrollLayer.queue.sync {}
         XCTAssertGreaterThan(owner.heldCount, 0)
@@ -261,7 +261,7 @@ final class ScrollRasterExecutorTests: XCTestCase {
             ["op": "el", "id": 4, "tag": "div", "attrs": [["style", "height:700px;background:blue"]]],
             ["op": "ins", "id": 4, "parent": 3]
         ]
-        let message = String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!
+        let message = try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8))
         firstOwner.sync {
             renderer.load()
             renderer.noteUserInput()
@@ -331,11 +331,11 @@ final class ScrollRasterExecutorTests: XCTestCase {
     func testRepeatedResizeAndScrollWithDelayedRasterCompletions() throws {
         let owner = Owner()
         defer { owner.destroy() }
-        owner.sync {
+        try owner.sync {
             owner.document = document()
             owner.makeLayer(geometry)
             owner.layer?.update(signature: 1)
-            owner.layer?.ensureTiles(document: owner.document!, scale: 1.5, attribute: "id")
+            owner.layer?.ensureTiles(document: try XCTUnwrap(owner.document), scale: 1.5, attribute: "id")
         }
         owner.drain()
         for step in 0..<24 {

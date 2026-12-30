@@ -73,15 +73,15 @@ final class GestureClaimTests: XCTestCase {
             return renderer.view.convert(CGPoint(x: box.midX, y: box.midY), to: nil)
         }
 
-        func send(_ type: NSEvent.EventType, _ location: CGPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) {
+        func send(_ type: NSEvent.EventType, _ location: CGPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) throws {
             let pressed = type == .leftMouseDown || type == .rightMouseDown
-            let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: pressed ? 1 : 0)!
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: pressed ? 1 : 0))
             window.sendEvent(event)
         }
 
-        func click(_ location: CGPoint, clicks: Int = 1) {
-            send(.leftMouseDown, location, clicks: clicks)
-            send(.leftMouseUp, location, clicks: clicks)
+        func click(_ location: CGPoint, clicks: Int = 1) throws {
+            try send(.leftMouseDown, location, clicks: clicks)
+            try send(.leftMouseUp, location, clicks: clicks)
         }
     }
 
@@ -92,7 +92,7 @@ final class GestureClaimTests: XCTestCase {
         defer { h.close() }
         for (id, expected) in [("none", WidgetGestureClaim(x: true, y: false, hold: true)), ("auto", WidgetGestureClaim(x: false, y: false, hold: false)), ("pan", WidgetGestureClaim(x: true, y: false, hold: false))] {
             let count = h.claims.count
-            h.click(try h.center(id))
+            try h.click(try h.center(id))
             pump(1, until: { h.claims.count > count })
             XCTAssertEqual(h.claims.last, expected, id)
             pump(0.4)
@@ -103,10 +103,10 @@ final class GestureClaimTests: XCTestCase {
         for (action, expected) in [("none", WidgetGestureClaim(x: true, y: false, hold: true)), ("pan-y", WidgetGestureClaim(x: true, y: false, hold: false)), ("pan-x", WidgetGestureClaim(x: false, y: false, hold: false))] {
             let h = try Harness(self, html: "<style>html{touch-action:\(action)}</style>" + Self.html)
             defer { h.close() }
-            h.click(try h.center("auto"))
+            try h.click(try h.center("auto"))
             pump(1, until: { !h.claims.isEmpty })
             XCTAssertEqual(h.claims.last, expected, action)
-            h.send(.rightMouseDown, try h.center("auto"))
+            try h.send(.rightMouseDown, try h.center("auto"))
             pump(1, until: { h.has("ctx-auto") || h.bubble.menuClicks > 0 })
             XCTAssertEqual(h.has("ctx-auto"), expected.hold, action)
             XCTAssertEqual(h.bubble.menuClicks, expected.hold ? 0 : 1, action)
@@ -118,8 +118,8 @@ final class GestureClaimTests: XCTestCase {
         defer { h.close() }
         for id in ["none", "auto"] {
             let point = try h.center(id)
-            h.click(point, clicks: 1)
-            h.click(point, clicks: 2)
+            try h.click(point, clicks: 1)
+            try h.click(point, clicks: 2)
             pump(2, until: { h.has("dbl-\(id)-2") })
             XCTAssertTrue(h.has("dbl-\(id)-2"), "\(id): \(h.renderer.dom.nodes.values.compactMap { $0.attribute("id") })")
             pump(0.4)
@@ -130,9 +130,9 @@ final class GestureClaimTests: XCTestCase {
         let h = try Harness(self)
         defer { h.close() }
         let point = try h.center("auto")
-        h.click(point)
+        try h.click(point)
         pump(0.5)
-        h.click(point)
+        try h.click(point)
         pump(0.6)
         XCTAssertFalse(h.renderer.dom.nodes.values.contains { ($0.attribute("id") ?? "").hasPrefix("dbl-auto") })
     }
@@ -141,8 +141,8 @@ final class GestureClaimTests: XCTestCase {
         let h = try Harness(self)
         defer { h.close() }
         let point = try h.center("auto")
-        h.click(point)
-        h.click(CGPoint(x: point.x + 20, y: point.y))
+        try h.click(point)
+        try h.click(CGPoint(x: point.x + 20, y: point.y))
         pump(2, until: { h.has("dbl-auto-2") })
         XCTAssertTrue(h.has("dbl-auto-2"))
     }
@@ -150,7 +150,7 @@ final class GestureClaimTests: XCTestCase {
     func testARightClickOnNoneIsTheWidgetsContextMenu() throws {
         let h = try Harness(self)
         defer { h.close() }
-        h.send(.rightMouseDown, try h.center("none"))
+        try h.send(.rightMouseDown, try h.center("none"))
         pump(2, until: { h.has("ctx-none-2") })
         XCTAssertTrue(h.has("ctx-none-2"))
         pump(0.3)
@@ -160,7 +160,7 @@ final class GestureClaimTests: XCTestCase {
     func testARightClickOnAutoIsTheMessageMenu() throws {
         let h = try Harness(self)
         defer { h.close() }
-        h.send(.rightMouseDown, try h.center("auto"))
+        try h.send(.rightMouseDown, try h.center("auto"))
         pump(2, until: { h.bubble.menuClicks > 0 })
         XCTAssertEqual(h.bubble.menuClicks, 1)
         pump(0.3)
@@ -170,10 +170,10 @@ final class GestureClaimTests: XCTestCase {
     func testAControlClickIsARightClick() throws {
         let h = try Harness(self)
         defer { h.close() }
-        h.send(.leftMouseDown, try h.center("auto"), flags: .control)
+        try h.send(.leftMouseDown, try h.center("auto"), flags: .control)
         pump(2, until: { h.bubble.controlClicks > 0 })
         XCTAssertEqual(h.bubble.controlClicks, 1)
-        h.send(.leftMouseDown, try h.center("none"), flags: .control)
+        try h.send(.leftMouseDown, try h.center("none"), flags: .control)
         pump(2, until: { h.has("ctx-none-2") })
         XCTAssertTrue(h.has("ctx-none-2"))
         XCTAssertEqual(h.bubble.controlClicks, 1)

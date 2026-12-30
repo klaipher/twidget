@@ -73,8 +73,8 @@ final class WidgetInteractionTests: XCTestCase {
             let image = try XCTUnwrap(renderer.snapshot())
             let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
             let scale = CGFloat(rep.pixelsWide) / image.size.width
-            let color = try XCTUnwrap(rep.colorAt(x: Int((box.minX + 7) * scale), y: Int(box.midY * scale))?.usingColorSpace(.sRGB))
-            return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+            let color = try XCTUnwrap(rep.colorAt(x: Int(saturating: (box.minX + 7) * scale), y: Int(saturating: box.midY * scale))?.usingColorSpace(.sRGB))
+            return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(saturating: ($0 * 255).rounded()) }
         }
 
         /// The window as the screen shows it, nil if it cannot be captured.
@@ -95,8 +95,8 @@ final class WidgetInteractionTests: XCTestCase {
                 }
                 let filter = SCContentFilter(desktopIndependentWindow: shown)
                 let configuration = SCStreamConfiguration()
-                configuration.width = Int(size.width * CGFloat(filter.pointPixelScale))
-                configuration.height = Int(size.height * CGFloat(filter.pointPixelScale))
+                configuration.width = Int(saturating: size.width * CGFloat(filter.pointPixelScale))
+                configuration.height = Int(saturating: size.height * CGFloat(filter.pointPixelScale))
                 configuration.ignoreShadowsSingleWindow = true
                 configuration.showsCursor = false
                 SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { made, _ in finish(made) }
@@ -117,10 +117,10 @@ final class WidgetInteractionTests: XCTestCase {
             }
             let rep = NSBitmapImageRep(cgImage: image)
             let scale = CGFloat(image.width) / window.frame.width
-            guard let color = rep.colorAt(x: Int(inWindow.x * scale), y: Int((window.frame.height - inWindow.y) * scale))?.usingColorSpace(.sRGB) else {
+            guard let color = rep.colorAt(x: Int(saturating: inWindow.x * scale), y: Int(saturating: (window.frame.height - inWindow.y) * scale))?.usingColorSpace(.sRGB) else {
                 return nil
             }
-            return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+            return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(saturating: ($0 * 255).rounded()) }
         }
 
         func background(_ id: String) -> String? {
@@ -128,10 +128,10 @@ final class WidgetInteractionTests: XCTestCase {
             return renderer.document?.computedStyle(attribute: WidgetDOM.idAttribute, value: String(renderer.dom.publicId(node)))["background-color"]
         }
 
-        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
             let view = renderer.view
             let location = view.convert(point, to: nil)
-            let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
             switch type {
             case .leftMouseDown: view.mouseDown(with: event)
             case .leftMouseUp: view.mouseUp(with: event)
@@ -168,11 +168,11 @@ final class WidgetInteractionTests: XCTestCase {
         let h = try Harness(self, html: html)
         defer { h.close() }
         for (from, delta, expected) in [(CGPoint(x: 30, y: 30), CGPoint(x: 20, y: 10), "60,30,60,30,1,1"), (CGPoint(x: 120, y: 80), CGPoint(x: -10, y: -5), "-30,-15,-30,-15,1,1")] {
-            h.send(.leftMouseDown, from)
+            try h.send(.leftMouseDown, from)
             for step in 1...3 {
-                h.send(.leftMouseDragged, CGPoint(x: from.x + delta.x * CGFloat(step), y: from.y + delta.y * CGFloat(step)))
+                try h.send(.leftMouseDragged, CGPoint(x: from.x + delta.x * CGFloat(step), y: from.y + delta.y * CGFloat(step)))
             }
-            h.send(.leftMouseUp, CGPoint(x: from.x + delta.x * 3, y: from.y + delta.y * 3))
+            try h.send(.leftMouseUp, CGPoint(x: from.x + delta.x * 3, y: from.y + delta.y * 3))
             pump(2, until: { h.text("result") == expected })
             XCTAssertEqual(h.text("result"), expected)
         }
@@ -191,9 +191,9 @@ final class WidgetInteractionTests: XCTestCase {
         for _ in 0..<12 {
             let h = try Harness(self, html: html)
             defer { h.close() }
-            h.send(.leftMouseDown, CGPoint(x: 30, y: 30))
-            h.send(.leftMouseDragged, CGPoint(x: 40, y: 40))
-            h.send(.leftMouseUp, CGPoint(x: 40, y: 40))
+            try h.send(.leftMouseDown, CGPoint(x: 30, y: 30))
+            try h.send(.leftMouseDragged, CGPoint(x: 40, y: 40))
+            try h.send(.leftMouseUp, CGPoint(x: 40, y: 40))
             pump(1, until: { !h.text("result").isEmpty })
             XCTAssertEqual(h.text("result"), "pointermove,mousemove")
         }
@@ -206,9 +206,9 @@ final class WidgetInteractionTests: XCTestCase {
 
         let count = try h.center("count")
         for _ in 0..<3 {
-            h.send(.leftMouseDown, count)
+            try h.send(.leftMouseDown, count)
             pump(0.05)
-            h.send(.leftMouseUp, count)
+            try h.send(.leftMouseUp, count)
             pump(0.1)
         }
         pump(0.3, until: { h.text("ok-count") == "\u{2713}" })
@@ -217,8 +217,8 @@ final class WidgetInteractionTests: XCTestCase {
 
         let press = try h.center("press")
         assertColor(try h.pixel("press"), [220, 224, 232])
-        h.send(.mouseMoved, press)
-        h.send(.leftMouseDown, press)
+        try h.send(.mouseMoved, press)
+        try h.send(.leftMouseDown, press)
         pump(0.1)
         assertColor(try h.pixel("press"), [80, 140, 230])
         pump(0.2)
@@ -226,14 +226,14 @@ final class WidgetInteractionTests: XCTestCase {
         XCTAssertEqual(h.text("ok-press"), "\u{2713}", "press and hold")
         pump(0.1)
         assertColor(try h.pixel("press"), [80, 140, 230])
-        h.send(.leftMouseUp, press)
+        try h.send(.leftMouseUp, press)
         pump(0.1)
         XCTAssertEqual(h.background("press"), "rgb(220, 224, 232)")
         assertColor(try h.pixel("press"), [220, 224, 232])
 
         let hover = try h.center("hov")
         assertColor(try h.pixel("hov"), [221, 221, 221])
-        h.send(.mouseMoved, hover)
+        try h.send(.mouseMoved, hover)
         pump(0.1)
         assertColor(try h.pixel("hov"), [51, 170, 51])
         pump(0.2)
@@ -243,28 +243,28 @@ final class WidgetInteractionTests: XCTestCase {
         assertColor(try h.pixel("hov"), [51, 170, 51])
 
         let summary = try h.center("sum")
-        h.send(.mouseMoved, summary)
-        h.send(.leftMouseDown, summary)
+        try h.send(.mouseMoved, summary)
+        try h.send(.leftMouseDown, summary)
         pump(0.05)
-        h.send(.leftMouseUp, summary)
+        try h.send(.leftMouseUp, summary)
         pump(0.5, until: { h.text("ok-det") == "\u{2713}" })
         XCTAssertNotNil(h.element("det")?.attribute("open"))
         XCTAssertEqual(h.text("ok-det"), "\u{2713}", "details")
         XCTAssertGreaterThan(try h.box("det").height, try h.box("sum").height + 10)
-        h.send(.leftMouseDown, summary)
-        h.send(.leftMouseUp, summary)
+        try h.send(.leftMouseDown, summary)
+        try h.send(.leftMouseUp, summary)
         pump(0.3)
         XCTAssertNil(h.element("det")?.attribute("open"))
         XCTAssertEqual(try h.box("det").height, try h.box("sum").height, accuracy: 1)
 
         let knob = try h.center("knob")
-        h.send(.mouseMoved, knob)
-        h.send(.leftMouseDown, knob)
+        try h.send(.mouseMoved, knob)
+        try h.send(.leftMouseDown, knob)
         for step in 1...12 {
-            h.send(.leftMouseDragged, CGPoint(x: knob.x + CGFloat(step) * 12.5, y: knob.y))
+            try h.send(.leftMouseDragged, CGPoint(x: knob.x + CGFloat(step) * 12.5, y: knob.y))
             pump(0.02)
         }
-        h.send(.leftMouseUp, CGPoint(x: knob.x + 150, y: knob.y))
+        try h.send(.leftMouseUp, CGPoint(x: knob.x + 150, y: knob.y))
         pump(0.5, until: { h.text("ok-drag") == "\u{2713}" })
         XCTAssertEqual(h.text("ok-drag"), "\u{2713}", "drag")
 
@@ -284,23 +284,23 @@ final class WidgetInteractionTests: XCTestCase {
         }
         assertColor(idle, [221, 221, 221])
 
-        h.send(.mouseMoved, try h.center("hov"))
+        try h.send(.mouseMoved, try h.center("hov"))
         pump(0.3)
         let hovered = try XCTUnwrap(h.presented("hov"))
         XCTAssertGreaterThan(hovered[1], hovered[0] + 40, "\(hovered) is not green on screen")
         XCTAssertGreaterThan(hovered[1], hovered[2] + 40, "\(hovered) is not green on screen")
 
         let press = try h.center("press")
-        h.send(.mouseMoved, press)
+        try h.send(.mouseMoved, press)
         pump(0.3)
         let rest = try XCTUnwrap(h.presented("press"))
         assertColor(rest, [220, 224, 232])
         assertColor(try XCTUnwrap(h.presented("hov")), idle)
-        h.send(.leftMouseDown, press)
+        try h.send(.leftMouseDown, press)
         pump(0.3)
         let held = try XCTUnwrap(h.presented("press"))
         XCTAssertGreaterThan(held[2], held[0] + 40, "\(held) is not blue on screen")
-        h.send(.leftMouseUp, press)
+        try h.send(.leftMouseUp, press)
         pump(0.3)
         assertColor(try XCTUnwrap(h.presented("press")), rest)
     }

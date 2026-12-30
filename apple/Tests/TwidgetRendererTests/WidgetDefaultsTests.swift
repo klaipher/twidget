@@ -64,7 +64,7 @@ final class WidgetDefaultsTests: XCTestCase {
             let image = try XCTUnwrap(renderer.snapshot())
             let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
             let scale = CGFloat(pixels.pixelsWide) / image.size.width
-            return try XCTUnwrap(pixels.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
+            return try XCTUnwrap(pixels.colorAt(x: Int(saturating: x * scale), y: Int(saturating: y * scale))?.usingColorSpace(.sRGB))
         }
     }
 

@@ -9,21 +9,21 @@ final class JSThreadTimerTests: XCTestCase {
         }
     }
 
-    func testCancelledTimersLeaveTheThreadAndStoppedThreadsFreeTheirTimers() {
+    func testCancelledTimersLeaveTheThreadAndStoppedThreadsFreeTheirTimers() throws {
         final class Token {}
         weak var cancelled: Token?
         weak var pending: Token?
         var thread: JSThread? = JSThread(name: "memory-test")
-        autoreleasepool {
+        try autoreleasepool {
             let a = Token(), b = Token()
             cancelled = a
             pending = b
-            let handle = thread!.after(3600) { _ = a }
-            _ = thread!.after(3600) { _ = b }
-            thread!.sync { }
+            let handle = try XCTUnwrap(thread).after(3600) { _ = a }
+            _ = try XCTUnwrap(thread).after(3600) { _ = b }
+            try XCTUnwrap(thread).sync { }
             handle.cancel()
-            thread!.sync { }
-            thread!.sync { }
+            try XCTUnwrap(thread).sync { }
+            try XCTUnwrap(thread).sync { }
         }
         XCTAssertNil(cancelled)
         XCTAssertNotNil(pending)

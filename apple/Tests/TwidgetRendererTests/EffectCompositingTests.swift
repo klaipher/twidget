@@ -106,9 +106,9 @@ final class EffectCompositingTests: XCTestCase {
         XCTAssertTrue(layers.content?.superlayer === layer)
     }
 
-    private func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [Int] {
+    private func pixel(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
         var data = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = try XCTUnwrap(CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
         return data.prefix(3).map { Int($0) }
     }
@@ -117,11 +117,11 @@ final class EffectCompositingTests: XCTestCase {
         let document = LHDocument(html: "<body style='margin:0;background:#fff'><div style='width:40px;height:40px;background:rgb(102,51,25);filter:brightness(1.5)'></div><div style='margin-top:40px;width:40px;height:40px;background:#000;filter:blur(4px)'></div></body>", css: nil)
         _ = document.layout(maxWidth: 100, preferredWidth: 100)
         let image = try XCTUnwrap(document.copyImage(maxWidth: 100, rect: CGRect(x: 0, y: 0, width: 100, height: 140), scale: 1))
-        XCTAssertEqual(pixel(image, 20, 20), [153, 76, 38], accuracy: 1)
-        XCTAssertEqual(pixel(image, 40, 100)[0], 128, accuracy: 16)
-        XCTAssertGreaterThan(pixel(image, 54, 100)[0], 245)
-        XCTAssertLessThan(pixel(image, 44, 100)[0], 250)
-        XCTAssertLessThan(pixel(image, 30, 100)[0], 12)
+        XCTAssertEqual(try pixel(image, 20, 20), [153, 76, 38], accuracy: 1)
+        XCTAssertEqual(try pixel(image, 40, 100)[0], 128, accuracy: 16)
+        XCTAssertGreaterThan(try pixel(image, 54, 100)[0], 245)
+        XCTAssertLessThan(try pixel(image, 44, 100)[0], 250)
+        XCTAssertLessThan(try pixel(image, 30, 100)[0], 12)
     }
 
     func testBackdropFiltersBlurWhatIsBehind() throws {
@@ -129,9 +129,9 @@ final class EffectCompositingTests: XCTestCase {
         let document = LHDocument(html: html, css: nil)
         _ = document.layout(maxWidth: 100, preferredWidth: 100)
         let image = try XCTUnwrap(document.copyImage(maxWidth: 100, rect: CGRect(x: 0, y: 0, width: 100, height: 60), scale: 1))
-        XCTAssertEqual(pixel(image, 20, 30)[0], 128, accuracy: 20)
-        XCTAssertEqual(pixel(image, 5, 30)[0], 0, accuracy: 12)
-        XCTAssertEqual(pixel(image, 80, 30), [255, 255, 255])
+        XCTAssertEqual(try pixel(image, 20, 30)[0], 128, accuracy: 20)
+        XCTAssertEqual(try pixel(image, 5, 30)[0], 0, accuracy: 12)
+        XCTAssertEqual(try pixel(image, 80, 30), [255, 255, 255])
     }
 }
 

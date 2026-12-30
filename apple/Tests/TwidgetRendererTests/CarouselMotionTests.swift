@@ -43,8 +43,8 @@ final class CarouselMotionTests: XCTestCase {
             window.close()
         }
 
-        func node(_ id: String) -> Int {
-            queue.sync { renderer.dom.publicId(renderer.dom.nodes.values.first { $0.attribute("id") == id }!) }
+        func node(_ id: String) throws -> Int {
+            try queue.sync { renderer.dom.publicId(try XCTUnwrap(renderer.dom.nodes.values.first { $0.attribute("id") == id })) }
         }
 
         func event(_ type: String, target: Int, x: Double = 150) {
@@ -65,7 +65,7 @@ final class CarouselMotionTests: XCTestCase {
     private func renderedPixels(_ h: Harness) throws -> Data {
         return try h.queue.sync {
             let root = try XCTUnwrap(h.renderer.documentView.contentLayer)
-            let context = try XCTUnwrap(CGContext(data: nil, width: 260, height: 50, bitsPerComponent: 8, bytesPerRow: 260 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let context = try XCTUnwrap(CGContext(data: nil, width: 260, height: 50, bitsPerComponent: 8, bytesPerRow: 260 * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             context.translateBy(x: 0, y: 50)
             context.scaleBy(x: 1, y: -1)
             context.translateBy(x: -40, y: -90)
@@ -78,9 +78,9 @@ final class CarouselMotionTests: XCTestCase {
         let h = try Harness("htmlbubbles-ported/12-motion-lab/10-mo-bare.html")
         pump(3)
         XCTAssertNil(h.host.diagnostics.dead)
-        let strip = h.node("strip")
+        let strip = try h.node("strip")
         for arrow in ["arrow-r", "arrow-r", "arrow-l", "arrow-l"] {
-            h.event("click", target: h.node(arrow))
+            h.event("click", target: try h.node(arrow))
             pump(0.2) { h.queue.sync { h.renderer.animatedElementIDs.contains(strip) } }
             h.queue.sync {
                 XCTAssertTrue(h.renderer.animatedElementIDs.contains(strip), "\(arrow): the strip jumped without a CSS transition")
@@ -101,7 +101,7 @@ final class CarouselMotionTests: XCTestCase {
         let h = try Harness("gestures/2-horizontal/06-card-carousel-x.html")
         pump(0.5)
         XCTAssertNil(h.host.diagnostics.dead)
-        let viewport = h.node("vp"), track = h.node("tr")
+        let viewport = try h.node("vp"), track = try h.node("tr")
         for _ in 0..<3 {
             h.event("pointerdown", target: viewport, x: 280)
             pump(0.02)
@@ -129,7 +129,7 @@ final class CarouselMotionTests: XCTestCase {
     func testRepeatedTransformUpdatesKeepTransitionsAfterScriptedPromotion() throws {
         let h = try Harness("", html: "<style>body{margin:0}#track{width:140px;height:30px;background:red;transform:translateX(0px);transition:transform .3s linear}</style><div id='track'></div>")
         pump(0.3)
-        let track = h.node("track")
+        let track = try h.node("track")
         for x in [30, 60, 90, 120, 150] {
             h.executor.async {
                 h.renderer.beginTask()
@@ -149,7 +149,7 @@ final class CarouselMotionTests: XCTestCase {
     func testPromotedDragStartsSnapFromItsLastVisiblePosition() throws {
         let h = try Harness("", html: "<style>body{margin:0}#track{width:140px;height:30px;background:red;transform:translateX(0px)}#track.snap{transition:transform 1s linear}</style><div id='track'></div>")
         pump(0.3)
-        let track = h.node("track")
+        let track = try h.node("track")
         for x in [20, 40, 60, 80, 100] {
             h.executor.async {
                 h.renderer.beginTask()

@@ -61,10 +61,10 @@ final class WidgetThemeTests: XCTestCase {
             return CGPoint(x: box.midX, y: box.midY)
         }
 
-        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
             let view = renderer.view
             let location = view.convert(point, to: nil)
-            let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
             switch type {
             case .leftMouseDown: view.mouseDown(with: event)
             case .leftMouseUp: view.mouseUp(with: event)
@@ -244,16 +244,16 @@ document.body.appendChild(done);
         XCTAssertEqual(off["opacity"], "0.5")
 
         let point = try h.center("plain")
-        h.send(.mouseMoved, point)
-        h.send(.leftMouseDown, point)
+        try h.send(.mouseMoved, point)
+        try h.send(.leftMouseDown, point)
         pump(0.5, until: { h.style("plain")["opacity"] == "0.25" })
         XCTAssertEqual(h.style("plain")["opacity"], "0.25")
-        h.send(.leftMouseUp, point)
+        try h.send(.leftMouseUp, point)
         pump(0.5, until: { h.style("plain")["opacity"] == "1" })
         XCTAssertEqual(h.style("plain")["opacity"], "1")
     }
 
-    func testThemeBeforeTheDocumentApplies() {
+    func testThemeBeforeTheDocumentApplies() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -280,8 +280,8 @@ document.body.appendChild(done);
             ["op": "ins", "id": 6, "parent": 3],
             ["op": "style", "id": 1, "name": "--tg-theme-bg-color", "value": "#000000", "important": true],
         ]
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
         pump(5, until: { renderer.layoutCount > 0 && renderer.document != nil && !renderer.isPreparingTiles })
         func background(_ id: Int) -> String? {
             return renderer.document?.computedStyle(attribute: WidgetDOM.idAttribute, value: String(id))["background-color"]

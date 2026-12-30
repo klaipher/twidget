@@ -55,7 +55,7 @@ final class RendererLifetimeTests: XCTestCase {
             ["op": "text", "id": 6, "data": String(repeating: "retained text ", count: 1000)],
             ["op": "ins", "id": 6, "parent": 4]
         ]
-        renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
     }
 
     func testDestroyReleasesResourcesWhileHostRetainsRenderer() throws {

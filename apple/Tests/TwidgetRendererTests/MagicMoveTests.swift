@@ -4,9 +4,9 @@ import XCTest
 final class MagicMoveTests: XCTestCase {
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    private static func card(_ size: CGSize, scale: CGFloat, color: CGColor, radius: CGFloat, mark: CGColor? = nil) -> CGImage {
-        let pw = Int(size.width * scale), ph = Int(size.height * scale)
-        let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+    private static func card(_ size: CGSize, scale: CGFloat, color: CGColor, radius: CGFloat, mark: CGColor? = nil) throws -> CGImage {
+        let pw = Int(saturating: size.width * scale), ph = Int(saturating: size.height * scale)
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         ctx.scaleBy(x: scale, y: scale)
         ctx.addPath(CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.setFillColor(color)
@@ -15,18 +15,18 @@ final class MagicMoveTests: XCTestCase {
             ctx.setFillColor(mark)
             ctx.fill(CGRect(x: 14, y: size.height - 24, width: 20, height: 8))
         }
-        return ctx.makeImage()!
+        return try XCTUnwrap(ctx.makeImage())
     }
 
-    private static func snapshot(_ rect: CGRect, scale: CGFloat, color: CGColor, radius: CGFloat, mark: CGColor? = nil) -> MagicMoveStage.Snapshot {
-        return MagicMoveStage.Snapshot(image: card(rect.size, scale: scale, color: color, radius: radius, mark: mark), ink: rect, border: rect, corners: MagicMoveCorners(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius))
+    private static func snapshot(_ rect: CGRect, scale: CGFloat, color: CGColor, radius: CGFloat, mark: CGColor? = nil) throws -> MagicMoveStage.Snapshot {
+        return MagicMoveStage.Snapshot(image: try card(rect.size, scale: scale, color: color, radius: radius, mark: mark), ink: rect, border: rect, corners: MagicMoveCorners(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius))
     }
 
-    private static func render(_ size: CGSize, scale: CGFloat, _ body: (CGContext) -> Void) -> [UInt8] {
-        let pw = Int(size.width * scale), ph = Int(size.height * scale)
+    private static func render(_ size: CGSize, scale: CGFloat, _ body: (CGContext) -> Void) throws -> [UInt8] {
+        let pw = Int(saturating: size.width * scale), ph = Int(saturating: size.height * scale)
         var data = [UInt8](repeating: 0, count: pw * ph * 4)
-        data.withUnsafeMutableBytes { buffer in
-            let ctx = CGContext(data: buffer.baseAddress, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        try data.withUnsafeMutableBytes { buffer in
+            let ctx = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             ctx.translateBy(x: 0, y: CGFloat(ph))
             ctx.scaleBy(x: scale, y: -scale)
             body(ctx)
@@ -53,23 +53,23 @@ final class MagicMoveTests: XCTestCase {
         return (stage, host)
     }
 
-    func testResizingMoveStartsAndEndsPixelIdentical() {
+    func testResizingMoveStartsAndEndsPixelIdentical() throws {
         let scale: CGFloat = 2
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
-        let white = CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1])!
-        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
-        let new = MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1]))
+        let white = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1]))
+        let old = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
+        let new = try MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
         let (stage, host) = stage(at: 100)
         stage.reducesMotion = { false }
         stage.play([.move(key: "a", from: old.border, to: new, previous: old)], scale: scale)
         let canvas = CGSize(width: 320, height: 200)
-        let start = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }
-        let expectedStart = MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }
+        let start = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }
+        let expectedStart = try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }
         XCTAssertLessThanOrEqual(MagicMoveTests.worst(start, expectedStart), 1)
-        let residual = stage.presentedFramesAt(100 + MagicMoveStage.duration)["a"]!
+        let residual = try XCTUnwrap(stage.presentedFramesAt(100 + MagicMoveStage.duration)["a"])
         XCTAssertLessThan(abs(residual.maxX - new.border.maxX) + abs(residual.maxY - new.border.maxY), 0.1)
-        let end = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }
-        let expectedEnd = MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }
+        let end = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }
+        let expectedEnd = try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }
         XCTAssertLessThanOrEqual(MagicMoveTests.worst(end, expectedEnd), 1)
         stage.cancel()
         XCTAssertNil(host.sublayers?.first)
@@ -175,25 +175,25 @@ final class MagicMoveTests: XCTestCase {
         XCTAssertNil(MagicMoveGeometry.maskSlice(corners: .zero, size: CGSize(width: 1, height: 25), scale: 2, stretches: (true, true)))
     }
 
-    func testCornersAndFillSampling() {
+    func testCornersAndFillSampling() throws {
         XCTAssertEqual(MagicMoveCorners(radii: [12, 10, 12, 12, 0, 0, 4, 6]), MagicMoveCorners(topLeft: 10, topRight: 12, bottomRight: 0, bottomLeft: 4))
         XCTAssertEqual(MagicMoveCorners(radii: [12, 10, 12, 12, 0, 0, 4, 6]).clipRadius, 4)
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0, 0, 1])!
-        let card = MagicMoveTests.snapshot(CGRect(x: 0, y: 0, width: 80, height: 40), scale: 2, color: red, radius: 10)
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0, 0, 1]))
+        let card = try MagicMoveTests.snapshot(CGRect(x: 0, y: 0, width: 80, height: 40), scale: 2, color: red, radius: 10)
         XCTAssertEqual(card.fillColor, [1, 0, 0, 1])
-        let clear = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0, 0, 0.5])!
-        XCTAssertNil(MagicMoveTests.snapshot(CGRect(x: 0, y: 0, width: 80, height: 40), scale: 2, color: clear, radius: 10).fillColor)
-        let fill = MagicMoveFill(from: [1, 0, 0, 1], to: [0, 0, 1, 1])!
+        let clear = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0, 0, 0.5]))
+        XCTAssertNil(try MagicMoveTests.snapshot(CGRect(x: 0, y: 0, width: 80, height: 40), scale: 2, color: clear, radius: 10).fillColor)
+        let fill = try XCTUnwrap(MagicMoveFill(from: [1, 0, 0, 1], to: [0, 0, 1, 1]))
         XCTAssertEqual(fill.components(at: 0), [1, 0, 0, 1])
         XCTAssertEqual(fill.components(at: 1), [0, 0, 1, 1])
         XCTAssertNil(MagicMoveFill(from: nil, to: nil))
-        XCTAssertEqual(MagicMoveFill(from: nil, to: [0, 1, 0, 1])!.from, [0, 1, 0, 0])
+        XCTAssertEqual(try XCTUnwrap(MagicMoveFill(from: nil, to: [0, 1, 0, 1])).from, [0, 1, 0, 0])
     }
 
-    func testTimersRunOnTheGivenExecutorAndOnlyForTheLatestPlay() {
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
-        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 40, height: 40), scale: 1, color: red, radius: 0)
-        let new = MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 40, height: 40), scale: 1, color: red, radius: 0)
+    func testTimersRunOnTheGivenExecutorAndOnlyForTheLatestPlay() throws {
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1]))
+        let old = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 40, height: 40), scale: 1, color: red, radius: 0)
+        let new = try MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 40, height: 40), scale: 1, color: red, radius: 0)
         let (stage, host) = stage(at: 100)
         var timers: [(delay: TimeInterval, block: () -> Void)] = []
         var finished = 0
@@ -214,12 +214,12 @@ final class MagicMoveTests: XCTestCase {
         XCTAssertNil(host.sublayers?.first)
     }
 
-    func testInterruptionKeepsThePresentedImage() {
+    func testInterruptionKeepsThePresentedImage() throws {
         let scale: CGFloat = 2
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
-        let white = CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1])!
-        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
-        let new = MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1]))
+        let white = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1]))
+        let old = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
+        let new = try MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
         var now: CFTimeInterval = 100
         let host = CALayer()
         let stage = MagicMoveStage(host: host)
@@ -228,63 +228,63 @@ final class MagicMoveTests: XCTestCase {
         stage.play([.move(key: "a", from: old.border, to: new, previous: old)], scale: scale)
         now = 100.12
         let canvas = CGSize(width: 320, height: 200)
-        let before = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: now) }
-        let presented = stage.presentedFrames()["a"]!
-        let back = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
+        let before = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: now) }
+        let presented = try XCTUnwrap(stage.presentedFrames()["a"])
+        let back = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12, mark: white)
         stage.play([.move(key: "a", from: presented, to: back, previous: new)], scale: scale)
         XCTAssertEqual(stage.presentedFrames()["a"], presented)
-        let after = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: now) }
+        let after = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: now) }
         XCTAssertLessThanOrEqual(MagicMoveTests.worst(before, after), 3)
-        let soon = stage.presentedFramesAt(now + 0.016)["a"]!
+        let soon = try XCTUnwrap(stage.presentedFramesAt(now + 0.016)["a"])
         XCTAssertGreaterThan(soon.minY, presented.minY)
         stage.cancel()
         now = 100.13
         let frame = stage.presentedFramesAt(now)["a"]
         XCTAssertNil(frame)
         stage.play([.move(key: "a", from: presented, to: new, previous: back)], scale: scale)
-        let resumed = stage.presentedFrames()["a"]!
+        let resumed = try XCTUnwrap(stage.presentedFrames()["a"])
         XCTAssertGreaterThan(resumed.minY, presented.minY)
         stage.cancel()
     }
 
-    func testReduceMotionDissolvesInPlace() {
+    func testReduceMotionDissolvesInPlace() throws {
         let scale: CGFloat = 2
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
-        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12)
-        let new = MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1]))
+        let old = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 12)
+        let new = try MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 256, height: 88), scale: scale, color: red, radius: 12)
         let (stage, host) = stage(at: 100)
         stage.reducesMotion = { true }
         stage.play([.move(key: "a", from: old.border, to: new, previous: old)], scale: scale)
         XCTAssertEqual(stage.presentedFramesAt(100)["a"], new.border)
         XCTAssertEqual(stage.presentedFramesAt(100.2)["a"], new.border)
         let canvas = CGSize(width: 320, height: 200)
-        let start = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }
-        let expected = MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }
+        let start = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }
+        let expected = try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }
         XCTAssertLessThanOrEqual(MagicMoveTests.worst(start, expected), 1)
-        let end = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }
-        XCTAssertLessThanOrEqual(MagicMoveTests.worst(end, MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }), 1)
+        let end = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }
+        XCTAssertLessThanOrEqual(MagicMoveTests.worst(end, try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }), 1)
         stage.cancel()
         XCTAssertNil(host.sublayers?.first)
     }
 
-    func testSquareCardGrowsSolidAndExact() {
+    func testSquareCardGrowsSolidAndExact() throws {
         let scale: CGFloat = 2
-        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
-        let white = CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1])!
-        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 0, mark: white)
-        let new = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 256, height: 88), scale: scale, color: red, radius: 0)
+        let red = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1]))
+        let white = try XCTUnwrap(CGColor(colorSpace: MagicMoveTests.space, components: [1, 1, 1, 1]))
+        let old = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 130, height: 54), scale: scale, color: red, radius: 0, mark: white)
+        let new = try MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 256, height: 88), scale: scale, color: red, radius: 0)
         let (stage, host) = stage(at: 100)
         stage.reducesMotion = { false }
         stage.play([.move(key: "a", from: old.border, to: new, previous: old)], scale: scale)
         XCTAssertNotNil(host.sublayers?.first?.mask)
         let canvas = CGSize(width: 320, height: 200)
-        XCTAssertLessThanOrEqual(MagicMoveTests.worst(MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }, MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }), 1)
-        XCTAssertLessThanOrEqual(MagicMoveTests.worst(MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }, MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }), 1)
-        let frame = stage.presentedFramesAt(100.1)["a"]!
+        XCTAssertLessThanOrEqual(MagicMoveTests.worst(try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100) }, try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(old, $0) }), 1)
+        XCTAssertLessThanOrEqual(MagicMoveTests.worst(try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 101) }, try MagicMoveTests.render(canvas, scale: scale) { MagicMoveTests.plain(new, $0) }), 1)
+        let frame = try XCTUnwrap(stage.presentedFramesAt(100.1)["a"])
         XCTAssertGreaterThan(frame.width, 150)
-        let middle = MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100.1) }
-        let x = Int((frame.maxX - 6) * scale), y = Int((frame.maxY - 6) * scale)
-        XCTAssertEqual(middle[(y * Int(canvas.width * scale) + x) * 4 + 3], 255)
+        let middle = try MagicMoveTests.render(canvas, scale: scale) { stage.draw(into: $0, at: 100.1) }
+        let x = Int(saturating: (frame.maxX - 6) * scale), y = Int(saturating: (frame.maxY - 6) * scale)
+        XCTAssertEqual(middle[(y * Int(saturating: canvas.width * scale) + x) * 4 + 3], 255)
         stage.cancel()
     }
 }

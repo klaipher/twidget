@@ -27,7 +27,7 @@ final class ScrollRasterLifetimeTests: XCTestCase {
     }
 
     private func pixels(_ tile: CALayer) throws -> Data {
-        let image = try XCTUnwrap(WidgetSurfaceImage.image(of: tile)) as! CGImage
+        let image = try XCTUnwrap(cfCast(XCTUnwrap(WidgetSurfaceImage.image(of: tile)), to: CGImage.self))
         return try XCTUnwrap(image.dataProvider?.data) as Data
     }
 
@@ -164,7 +164,7 @@ final class ScrollRasterLifetimeTests: XCTestCase {
             ["op": "el", "id": 4, "tag": "div", "attrs": [["style", "height:700px;background:blue"]]],
             ["op": "ins", "id": 4, "parent": 3],
         ]
-        renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
         while !scheduled.isEmpty { scheduled.removeFirst()() }
         let count = renderer.layoutCount
         let layer = try XCTUnwrap(renderer.scrolling.layers[3])

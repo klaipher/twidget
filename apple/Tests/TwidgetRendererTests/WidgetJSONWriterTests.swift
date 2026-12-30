@@ -66,7 +66,7 @@ final class WidgetJSONWriterTests: XCTestCase {
         }
     }
 
-    func testLoneSurrogatesProduceValidJSON() {
+    func testLoneSurrogatesProduceValidJSON() throws {
         let samples = [
             NSString(characters: [0x61, 0xD800, 0x22, 0xDFFF], length: 4) as String,
             String(utf16CodeUnits: [0x61, 0xD800, 0x62], count: 3),
@@ -77,18 +77,18 @@ final class WidgetJSONWriterTests: XCTestCase {
             let json = WidgetJSONWriter.encode(["type": "event", "ev": ["key": raw]])
             XCTAssertNotNil(json)
             XCTAssertNotNil(json)
-            let parsed = (parse(json!) as? [String: Any])?["ev"] as? [String: String]
+            let parsed = (parse(try XCTUnwrap(json)) as? [String: Any])?["ev"] as? [String: String]
             XCTAssertNotNil(parsed)
             XCTAssertEqual(parsed?["key"]?.unicodeScalars.contains("\u{FFFD}"), true)
         }
     }
 
-    func testNumbersMatchLegacy() {
+    func testNumbersMatchLegacy() throws {
         for number in WidgetJSONWriterTests.numbers {
             assertEquivalent(["type": "frame", "time": number])
             assertEquivalent([number, -number, Float(number), CGFloat(number)])
             assertEquivalent(["box": ["offsetWidth": number, "offsetTop": -number]])
-            XCTAssertEqual(parse(WidgetJSONWriter.frame(time: number)!), parse(legacy(["type": "frame", "time": number])!))
+            XCTAssertEqual(parse(try XCTUnwrap(WidgetJSONWriter.frame(time: number))), parse(try XCTUnwrap(legacy(["type": "frame", "time": number]))))
         }
         assertEquivalent([Int.max, Int.min, 0, -7, Int64.max, Int32.min] as [Any])
         assertEquivalent([NSNumber(value: UInt64.max), NSNumber(value: Int64.min), NSNumber(value: 1.5), NSNumber(value: true), NSNumber(value: false), NSNumber(value: Int8(-3)), NSNumber(value: UInt8(200)), NSNumber(value: Float(2.5))])
@@ -106,16 +106,16 @@ final class WidgetJSONWriterTests: XCTestCase {
         }
     }
 
-    func testStructuresMatchLegacy() {
-        let parsedQid = (try! JSONSerialization.jsonObject(with: Data(#"{"qid":17,"flag":true,"f":2.5,"n":null}"#.utf8))) as! [String: Any]
+    func testStructuresMatchLegacy() throws {
+        let parsedQid = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(#"{"qid":17,"flag":true,"f":2.5,"n":null}"#.utf8))) as? [String: Any])
         let samples: [Any] = [
             ["type": "ready"],
             ["type": "violation", "detail": "bad \"thing\"\n"],
             ["type": "gesture", "wants": true],
-            ["type": "result", "qid": parsedQid["qid"]!, "result": ["offsetWidth": 100.0, "offsetHeight": 60.0, "offsetParent": 0] as [String: Double]],
-            ["type": "result", "qid": parsedQid["qid"]!, "result": ["color": "rgb(0, 0, 0)", "font-family": "\"Helvetica\", sans-serif"] as [String: String]],
+            ["type": "result", "qid": try XCTUnwrap(parsedQid["qid"]), "result": ["offsetWidth": 100.0, "offsetHeight": 60.0, "offsetParent": 0] as [String: Double]],
+            ["type": "result", "qid": try XCTUnwrap(parsedQid["qid"]), "result": ["color": "rgb(0, 0, 0)", "font-family": "\"Helvetica\", sans-serif"] as [String: String]],
             ["type": "result", "qid": NSNull(), "result": [["x": 1.5, "y": 2, "width": 3, "height": 4]]],
-            ["type": "result", "qid": parsedQid["qid"]!, "result": parsedQid],
+            ["type": "result", "qid": try XCTUnwrap(parsedQid["qid"]), "result": parsedQid],
             ["type": "result", "qid": 3, "result": ["list": [] as [Any]]],
             ["type": "result", "qid": 3, "result": ["matches": false]],
             ["type": "result", "qid": 3, "result": 42],
@@ -136,7 +136,7 @@ final class WidgetJSONWriterTests: XCTestCase {
         }
     }
 
-    func testMouseEventsMatchLegacy() {
+    func testMouseEventsMatchLegacy() throws {
         var seed: UInt64 = 0x9E3779B97F4A7C15
         func next() -> Double {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
@@ -149,7 +149,7 @@ final class WidgetJSONWriterTests: XCTestCase {
             let event = mouseEvent(type, target: target, point: point, offset: offset, movement: movement, buttons: buttons, detail: detail, modifiers: modifiers, defaultActions: type == "click")
             assertEquivalent(["type": "event", "ev": event])
             let json = LiteHTMLWidgetRenderer.mouseEventJSON(type, target: target, point: point, offset: offset, movement: movement, buttons: buttons, detail: detail, modifiers: modifiers, defaultActions: type == "click")
-            XCTAssertEqual(parse("{\"type\":\"event\",\"ev\":" + json! + "}"), parse(legacy(["type": "event", "ev": event])!))
+            try XCTAssertEqual(parse("{\"type\":\"event\",\"ev\":" + XCTUnwrap(json) + "}"), parse(try XCTUnwrap(legacy(["type": "event", "ev": event]))))
         }
         XCTAssertNil(LiteHTMLWidgetRenderer.mouseEventJSON("pointermove", target: 1, point: CGPoint(x: CGFloat.nan, y: 0), offset: .zero, movement: .zero, buttons: 0, detail: 0, modifiers: 0, defaultActions: false))
         XCTAssertNil(LiteHTMLWidgetRenderer.mouseEventJSON("pointermove", target: 1, point: .zero, offset: .zero, movement: CGPoint(x: 0, y: CGFloat.infinity), buttons: 0, detail: 0, modifiers: 0, defaultActions: false))
@@ -210,7 +210,7 @@ final class WidgetJSONWriterTests: XCTestCase {
         _ = measure("event writer", iterations: n) { sink &+= WidgetJSONWriter.encode(["type": "event", "ev": move])?.utf8.count ?? 0 }
         _ = measure("event build+legacy", iterations: n) { sink &+= legacy(["type": "event", "ev": mouseEvent(x: 123.25, y: 45.5, buttons: 0, type: "pointermove")])?.utf8.count ?? 0 }
         _ = measure("event build+writer", iterations: n) { sink &+= WidgetJSONWriter.encode(["type": "event", "ev": mouseEvent(x: 123.25, y: 45.5, buttons: 0, type: "pointermove")])?.utf8.count ?? 0 }
-        _ = measure("event fixed", iterations: n) { sink &+= ("{\"type\":\"event\",\"ev\":" + LiteHTMLWidgetRenderer.mouseEventJSON("pointermove", target: 12, point: CGPoint(x: 123.25, y: 45.5), offset: CGPoint(x: 119.75, y: 38.25), movement: CGPoint(x: 1.5, y: -0.5), buttons: 0, detail: 0, modifiers: 0, defaultActions: false)! + "}").utf8.count }
+        _ = measure("event fixed", iterations: n) { sink &+= ("{\"type\":\"event\",\"ev\":" + (LiteHTMLWidgetRenderer.mouseEventJSON("pointermove", target: 12, point: CGPoint(x: 123.25, y: 45.5), offset: CGPoint(x: 119.75, y: 38.25), movement: CGPoint(x: 1.5, y: -0.5), buttons: 0, detail: 0, modifiers: 0, defaultActions: false) ?? "") + "}").utf8.count }
         let box: [String: Double] = ["offsetWidth": 100, "offsetHeight": 60, "offsetTop": 12.5, "offsetLeft": 8, "offsetParent": 0, "clientWidth": 100, "clientHeight": 60, "clientTop": 0, "clientLeft": 0, "scrollWidth": 100, "scrollHeight": 60, "scrollTop": 0, "scrollLeft": 0]
         let qid: Any = NSNumber(value: 42)
         _ = measure("box result legacy", iterations: n) { sink &+= legacy(["type": "result", "qid": qid, "result": box])?.utf8.count ?? 0 }
@@ -219,7 +219,7 @@ final class WidgetJSONWriterTests: XCTestCase {
         _ = measure("rect result legacy", iterations: n) { sink &+= legacy(["type": "result", "qid": qid, "result": rect])?.utf8.count ?? 0 }
         _ = measure("rect result writer", iterations: n) { sink &+= WidgetJSONWriter.encode(["type": "result", "qid": qid, "result": rect])?.utf8.count ?? 0 }
         let queryJSON = #"{"type":"query","qid":42,"query":{"q":"rect","id":8}}"#
-        _ = measure("query parse", iterations: n) { sink &+= ((try? JSONSerialization.jsonObject(with: queryJSON.data(using: .utf8)!)) as? [String: Any])?.count ?? 0 }
+        _ = measure("query parse", iterations: n) { sink &+= ((try? JSONSerialization.jsonObject(with: try XCTUnwrap(queryJSON.data(using: .utf8)))) as? [String: Any])?.count ?? 0 }
         XCTAssertNotEqual(sink, 0)
     }
 

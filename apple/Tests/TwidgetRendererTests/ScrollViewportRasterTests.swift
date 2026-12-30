@@ -13,9 +13,9 @@ final class ScrollViewportRasterTests: XCTestCase {
     }
 
     private func pixels(_ layer: CALayer, scale: CGFloat) throws -> Data {
-        let width = Int(ceil(660 * scale)), height = Int(ceil(180 * scale))
+        let width = Int(saturating: ceil(660 * scale)), height = Int(saturating: ceil(180 * scale))
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
                                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: scale, y: -scale)
@@ -53,8 +53,8 @@ final class ScrollViewportRasterTests: XCTestCase {
                 let actual = try pixels(clipped.clip, scale: scale)
                 let differences = zip(actual, expected).enumerated().compactMap { index, pair in pair.0 == pair.1 ? nil : (index, abs(Int(pair.0) - Int(pair.1))) }
                 let changedPixels = Set(differences.map { $0.0 / 4 * 4 })
-                let height = Int(ceil(180 * scale)), stride = expected.count / height
-                let imageWidth = Int(ceil(660 * scale))
+                let height = Int(saturating: ceil(180 * scale)), stride = expected.count / height
+                let imageWidth = Int(saturating: ceil(660 * scale))
                 let flatDifferences = changedPixels.filter { index in
                     let y = index / stride, x = index % stride / 4
                     for ny in max(0, y - 1)...min(height - 1, y + 1) {
@@ -75,7 +75,7 @@ final class ScrollViewportRasterTests: XCTestCase {
                 XCTAssertLessThanOrEqual(worst, 8, "scale=\(scale) width=\(width)")
                 XCTAssertLessThanOrEqual(CGFloat(changedPixels.count), visiblePixels * 0.02, "scale=\(scale) width=\(width)")
                 print("VIEWPORT_PIXELS scale=\(scale) width=\(width) changed=\(changedPixels.count) flat=\(flatDifferences.count) worst=\(worst)")
-                XCTAssertLessThan(clipped.content.sublayers!.reduce(0) { $0 + $1.frame.width * $1.frame.height }, full.content.sublayers!.reduce(0) { $0 + $1.frame.width * $1.frame.height })
+                XCTAssertLessThan(try XCTUnwrap(clipped.content.sublayers).reduce(0) { $0 + $1.frame.width * $1.frame.height }, try XCTUnwrap(full.content.sublayers).reduce(0) { $0 + $1.frame.width * $1.frame.height })
             }
         }
     }
@@ -212,7 +212,7 @@ final class ScrollViewportRasterTests: XCTestCase {
         for tile in layer.content.sublayers ?? [] where tile.frame.intersects(visible) {
             let covered = tile.frame.intersection(visible)
             area += covered.width * covered.height
-            let image = try XCTUnwrap(WidgetSurfaceImage.image(of: tile)) as! CGImage
+            let image = try XCTUnwrap(cfCast(XCTUnwrap(WidgetSurfaceImage.image(of: tile)), to: CGImage.self))
             let expected = try XCTUnwrap(document.copyScrollContent(attribute: "id", value: "3", rect: tile.frame.insetBy(dx: -1 / 1.5, dy: -1 / 1.5), scale: 1.5))
             XCTAssertEqual(image.dataProvider?.data as Data?, expected.dataProvider?.data as Data?)
         }

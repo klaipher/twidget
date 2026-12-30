@@ -24,13 +24,13 @@ final class Twidget3DChannelTests: XCTestCase {
         }
     }
 
-    private func host(_ html: String) -> (WidgetHost, SurfaceRenderer, Widget3DChannel) {
+    private func host(_ html: String) throws -> (WidgetHost, SurfaceRenderer, Widget3DChannel) {
         let renderer = SurfaceRenderer()
         let channel = Twidget3DBackend.channel()
         var options = WidgetHost.Options()
         options.engine = .native
         options.sideChannels = [{ channel }]
-        let host = try! WidgetHost(html: html, theme: WidgetTheme(colorScheme: "light"), width: 300, options: options, rendererFactory: { _, _, _ in renderer })
+        let host = try WidgetHost(html: html, theme: WidgetTheme(colorScheme: "light"), width: 300, options: options, rendererFactory: { _, _, _ in renderer })
         return (host, renderer, channel)
     }
 
@@ -42,8 +42,8 @@ final class Twidget3DChannelTests: XCTestCase {
         (channel.surface(token) as? Twidget3DSurface)?.session.stats
     }
 
-    func testWebGLClearReachesTheSurfaceAndTheHostFunctionIsHidden() {
-        let (host, renderer, channel) = host("""
+    func testWebGLClearReachesTheSurfaceAndTheHostFunctionIsHidden() throws {
+        let (host, renderer, channel) = try host("""
         <canvas id="c" width="100" height="50"></canvas>
         <script>
         const gl = document.getElementById('c').getContext('webgl');
@@ -60,8 +60,8 @@ final class Twidget3DChannelTests: XCTestCase {
         XCTAssertTrue(renderer.layers["1"] is CAMetalLayer)
     }
 
-    func testSurfacesPerWidgetAreCappedAndForgedTokensGetNoLayer() {
-        let (host, renderer, channel) = host("""
+    func testSurfacesPerWidgetAreCappedAndForgedTokensGetNoLayer() throws {
+        let (host, renderer, channel) = try host("""
         <script>
         let made = 0;
         for (let i = 0; i < 40; i++) {
@@ -85,8 +85,8 @@ final class Twidget3DChannelTests: XCTestCase {
         XCTAssertNil(renderer.surfaceLayer?("-1"))
     }
 
-    func testTeardownStopsTheSessionAndReleasesTheRenderer() {
-        let (host, renderer, channel) = host("""
+    func testTeardownStopsTheSessionAndReleasesTheRenderer() throws {
+        let (host, renderer, channel) = try host("""
         <canvas id="c" width="100" height="50"></canvas>
         <script>const gl = document.getElementById('c').getContext('webgl'); gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);</script>
         """)
@@ -101,16 +101,16 @@ final class Twidget3DChannelTests: XCTestCase {
         XCTAssertNil(renderer.surfaceLayout)
     }
 
-    func testMalformedGeometryIsRejectedThroughTheSeam() {
+    func testMalformedGeometryIsRejectedThroughTheSeam() throws {
         let backend = Twidget3DBackend()
         let surface = backend.makeSurface()
         var diags: [String] = []
         surface.onDiag = { k, d in diags.append(k + "|" + d) }
         let positions = [Float](repeating: 0, count: 9)
         let index: [UInt16] = [0, 1, 60000]
-        positions.withUnsafeBytes { p in
-            index.withUnsafeBytes { i in
-                _ = surface.call("geometry", [.string("geometry"), .number(1), .number(7), .bytes(Widget3DBytes(borrowedPointer: p.baseAddress!, length: p.count, kind: .float32)), .none, .none, .number(0), .bytes(Widget3DBytes(borrowedPointer: i.baseAddress!, length: i.count, kind: .uint16))])
+        try positions.withUnsafeBytes { p in
+            try index.withUnsafeBytes { i in
+                _ = surface.call("geometry", [.string("geometry"), .number(1), .number(7), .bytes(Widget3DBytes(borrowedPointer: try XCTUnwrap(p.baseAddress), length: p.count, kind: .float32)), .none, .none, .number(0), .bytes(Widget3DBytes(borrowedPointer: try XCTUnwrap(i.baseAddress), length: i.count, kind: .uint16))])
             }
         }
         XCTAssertEqual(diags, ["3d-rejected|geometry 7"])

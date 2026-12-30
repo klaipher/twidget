@@ -34,7 +34,7 @@ final class CrowdedScriptedTests: XCTestCase {
             let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
             let width = cg.width, height = cg.height
             var data = [UInt8](repeating: 0, count: width * height * 4)
-            let ctx = try XCTUnwrap(CGContext(data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let ctx = try XCTUnwrap(CGContext(data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
             return data
         }

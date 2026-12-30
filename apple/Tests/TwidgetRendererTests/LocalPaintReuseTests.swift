@@ -59,7 +59,7 @@ final class LocalPaintReuseTests: XCTestCase {
     }
 
     func testUnsupportedPaintPreservesBroadSignatureReuseAfterLocalCacheInvalidation() throws {
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let imageContext = try XCTUnwrap(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         imageContext.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
         imageContext.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
@@ -121,7 +121,7 @@ final class LocalPaintReuseTests: XCTestCase {
         let promoted = [true, false, false, true, false, true]
         let rasterCounts = [1, 1, 1, 2, 2, 3]
         let rect = CGRect(x: 0, y: 0, width: 500, height: 100)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         for scale: CGFloat in [1, 2] {
             let dom = WidgetDOM()
             dom.apply(["op": "el", "id": 1, "tag": "body", "adopt": "body", "attrs": [["style", "margin:0;background:white;width:500px;height:100px;font:12px Menlo"]]])
@@ -160,7 +160,7 @@ final class LocalPaintReuseTests: XCTestCase {
                 let exclusions = Set(compositor.ids.map { String($0) })
                 let base = try XCTUnwrap(current.copyImage(maxWidth: rect.width, rect: rect, scale: scale, excluding: exclusions, attribute: WidgetDOM.idAttribute))
                 func pixels(_ image: CGImage, overlay: Bool) throws -> Data {
-                    let width = Int(rect.width * scale), height = Int(rect.height * scale)
+                    let width = Int(saturating: rect.width * scale), height = Int(saturating: rect.height * scale)
                     let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                     context.scaleBy(x: scale, y: scale)
                     context.draw(image, in: rect)
@@ -191,7 +191,7 @@ final class LocalPaintReuseTests: XCTestCase {
         let compositor = WidgetCompositor(host: host)
         compositor.scriptedCandidates = [11, 21]
         let animator = WidgetAnimator()
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let initialRasters = WidgetCompositor.totalPromotions
         var document: LHDocument?
         for step in 0...4 {
@@ -254,7 +254,7 @@ final class LocalPaintReuseTests: XCTestCase {
         let compositor = WidgetCompositor(host: host)
         compositor.scriptedCandidates = [11]
         let animator = WidgetAnimator()
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         var document: LHDocument?
         var initialRasters = 0
         var positions = Set<CGFloat>()
@@ -281,8 +281,8 @@ final class LocalPaintReuseTests: XCTestCase {
             let reference = page(dom.serialize(theme: "light"))
             let full = try XCTUnwrap(reference.copyImage(maxWidth: 500, rect: rect, scale: 2))
             let base = try XCTUnwrap(reference.copyImage(maxWidth: 500, rect: rect, scale: 2, excluding: ["11"], attribute: WidgetDOM.idAttribute))
-            func pixels(_ image: CGImage, overlay: Bool) -> Data {
-                let context = CGContext(data: nil, width: 1000, height: 200, bitsPerComponent: 8, bytesPerRow: 4000, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func pixels(_ image: CGImage, overlay: Bool) throws -> Data {
+                let context = try XCTUnwrap(CGContext(data: nil, width: 1000, height: 200, bitsPerComponent: 8, bytesPerRow: 4000, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                 context.scaleBy(x: 2, y: 2)
                 context.draw(image, in: rect)
                 if overlay {
@@ -290,9 +290,9 @@ final class LocalPaintReuseTests: XCTestCase {
                     context.scaleBy(x: 1, y: -1)
                     host.render(in: context)
                 }
-                return Data(bytes: context.data!, count: 800000)
+                return Data(bytes: try XCTUnwrap(context.data), count: 800000)
             }
-            let expected = pixels(full, overlay: false), actual = pixels(base, overlay: true)
+            let expected = try pixels(full, overlay: false), actual = try pixels(base, overlay: true)
             XCTAssertEqual(zip(expected, actual).filter { abs(Int($0) - Int($1)) > 1 }.count, 0, "width=\(width)")
         }
         XCTAssertGreaterThan(positions.count, 1)

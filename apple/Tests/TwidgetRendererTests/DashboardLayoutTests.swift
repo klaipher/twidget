@@ -84,9 +84,9 @@ final class DashboardLayoutTests: XCTestCase {
                 XCTAssertEqual(message.minX, timestamp.maxX, accuracy: 0.1)
                 XCTAssertEqual(message.maxX, row.maxX, accuracy: 0.1, "\(width) \(overflow)")
                 let image = try XCTUnwrap(doc.copyImage(maxWidth: width, rect: CGRect(x: 0, y: 0, width: width + 80, height: 60), scale: 1))
-                for y in Int(message.minY)..<Int(message.maxY) {
-                    for x in Int(ceil(row.maxX))..<image.width {
-                        let color = pixel(image, x: x, y: y)
+                for y in Int(saturating: message.minY)..<Int(saturating: message.maxY) {
+                    for x in Int(saturating: ceil(row.maxX))..<image.width {
+                        let color = try pixel(image, x: x, y: y)
                         XCTAssertFalse(Int(color[0]) > Int(color[1]) + 30 && Int(color[0]) > Int(color[2]) + 30, "Text escaped at \(x),\(y): \(overflow)")
                     }
                 }
@@ -100,9 +100,9 @@ final class DashboardLayoutTests: XCTestCase {
         return doc
     }
 
-    private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
+    private func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = try XCTUnwrap(CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
         return bytes
     }
@@ -181,7 +181,7 @@ final class DashboardLayoutTests: XCTestCase {
         _ = doc.setScrollOffset(CGPoint(x: 0, y: 80), attribute: "id", value: "scroller")
         XCTAssertEqual(doc.bounds(matching: "#header").minY, 5, accuracy: 0.1)
         let image = try XCTUnwrap(doc.copyImage(maxWidth: 120, rect: CGRect(x: 0, y: 0, width: 120, height: 100), scale: 1))
-        XCTAssertEqual(pixel(image, x: 50, y: 10), [255, 0, 0, 255])
+        XCTAssertEqual(try pixel(image, x: 50, y: 10), [255, 0, 0, 255])
         XCTAssertEqual(doc.attribute("id", at: CGPoint(x: 50, y: 10)), "header")
         XCTAssertEqual((doc.scrollers(byAttribute: "id")["scroller"]?["sticky"] as? NSNumber)?.boolValue, true)
     }
@@ -198,8 +198,8 @@ final class DashboardLayoutTests: XCTestCase {
         for shape in ["polygon(50% 0,100% 100%,0 100%)", "circle(40% at 50% 50%)", "ellipse(40% 40% at center center)", "inset(10% round 12px)"] {
             let doc = document("<div id=shape style='width:100px;height:100px;background:red;clip-path:\(shape)'><div style='width:100px;height:100px;background:blue'></div></div>", width: 100)
             let image = try XCTUnwrap(doc.copyImage(maxWidth: 100, rect: CGRect(x: 0, y: 0, width: 100, height: 100), scale: 1))
-            XCTAssertEqual(pixel(image, x: 2, y: 2)[3], 0, shape)
-            XCTAssertEqual(pixel(image, x: 50, y: 50), [0, 0, 255, 255], shape)
+            XCTAssertEqual(try pixel(image, x: 2, y: 2)[3], 0, shape)
+            XCTAssertEqual(try pixel(image, x: 50, y: 50), [0, 0, 255, 255], shape)
             XCTAssertNil(doc.attribute("id", at: CGPoint(x: 2, y: 2)), shape)
             XCTAssertEqual(doc.attribute("id", at: CGPoint(x: 50, y: 50)), "shape", shape)
         }
@@ -220,8 +220,8 @@ final class DashboardLayoutTests: XCTestCase {
         XCTAssertFalse(after.displayList(maxWidth: 100, scale: 2).changedRects(since: before.displayList(maxWidth: 100, scale: 2)).isEmpty)
         let root = document("<style>html{clip-path:inset(10px)}</style><div style='height:100px;background:red'></div>", width: 100)
         let image = try XCTUnwrap(root.copyImage(maxWidth: 100, rect: CGRect(x: 0, y: 0, width: 100, height: 100), scale: 1))
-        XCTAssertEqual(pixel(image, x: 5, y: 5)[3], 0)
-        XCTAssertEqual(pixel(image, x: 50, y: 50)[3], 255)
+        XCTAssertEqual(try pixel(image, x: 5, y: 5)[3], 0)
+        XCTAssertEqual(try pixel(image, x: 50, y: 50)[3], 255)
     }
 
 }

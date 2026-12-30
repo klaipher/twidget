@@ -30,7 +30,7 @@ final class RendererFuzzTests: XCTestCase {
     private var random = SeededRandom(state: 0x9E3779B97F4A7C15)
 
     private func pick<T>(_ items: [T]) -> T {
-        return items[Int(random.next() % UInt64(items.count))]
+        return items[Int(clamping: random.next() % UInt64(clamping: items.count))]
     }
 
     private func chance(_ percent: UInt64) -> Bool {
@@ -38,7 +38,7 @@ final class RendererFuzzTests: XCTestCase {
     }
 
     private func id() -> Int {
-        return Int(random.next() % 300) + (chance(3) ? -5 : 1)
+        return Int(clamping: random.next() % 300) + (chance(3) ? -5 : 1)
     }
 
     private func value() -> Any {
@@ -75,7 +75,7 @@ final class RendererFuzzTests: XCTestCase {
             return ["c", "putImageData", ["b64": "AAAA", "w": pick(RendererFuzzTests.numbers), "h": pick(RendererFuzzTests.numbers)], 0, 0]
         default:
             var args: [Any] = ["c", pick(methods)]
-            for _ in 0..<Int(random.next() % 9) {
+            for _ in 0..<Int(clamping: random.next() % 9) {
                 args.append(chance(15) ? ["g": id()] : (chance(10) ? ["p": id()] : (chance(5) ? ["n": id()] : (chance(10) ? value() : pick(RendererFuzzTests.numbers)))))
             }
             return args
@@ -85,7 +85,7 @@ final class RendererFuzzTests: XCTestCase {
     private func op() -> [String: Any] {
         switch random.next() % 13 {
         case 0, 1:
-            let attrs: [[Any]] = (0..<Int(random.next() % 4)).map { _ in [name(), value()] }
+            let attrs: [[Any]] = (0..<Int(clamping: random.next() % 4)).map { _ in [name(), value()] }
             var result: [String: Any] = ["op": "el", "id": id(), "tag": chance(20) ? pick(RendererFuzzTests.hostileNames) : pick(RendererFuzzTests.tags), "attrs": attrs]
             if chance(10) {
                 result["ns"] = "svg"
@@ -111,7 +111,7 @@ final class RendererFuzzTests: XCTestCase {
         case 10:
             return ["op": "data", "id": id(), "data": value()]
         case 11:
-            return ["op": "canvas", "id": id(), "cmds": (0..<Int(random.next() % 20)).map { _ in canvasCommand() }]
+            return ["op": "canvas", "id": id(), "cmds": (0..<Int(clamping: random.next() % 20)).map { _ in canvasCommand() }]
         default:
             return ["op": "call", "id": id(), "method": pick(["observeResize", "unobserveResize", "focus", "x"]), "args": []]
         }
@@ -121,28 +121,28 @@ final class RendererFuzzTests: XCTestCase {
         switch random.next() % 10 {
         case 0:
             let q: [String: Any] = ["q": pick(["rect", "rects", "box", "cs", "svg", "measureText", "imageData", "canvasCall", "elementFromPoint", "validity", "matchMedia", "viewport", "nope"]), "id": id(), "x": pick(RendererFuzzTests.numbers), "y": 0, "w": pick(RendererFuzzTests.numbers), "h": pick(RendererFuzzTests.numbers), "text": value(), "font": value(), "query": value(), "method": pick(["isPointInPath", "getTransform", "getLineDash", "toDataURL", "x"]), "args": [1, 2]]
-            return ["type": "query", "qid": Int(random.next() % 1000), "query": q]
+            return ["type": "query", "qid": Int(clamping: random.next() % 1000), "query": q]
         case 1:
             return ["type": pick(["listen", "preventDefault", "requestFrame", "bogus"]), "types": ["click", "pointermove"], "keys": ["1:pointerdown"]]
         default:
-            return ["type": "ops", "ops": (0..<Int(random.next() % 25 + 1)).map { _ in op() }]
+            return ["type": "ops", "ops": (0..<Int(clamping: random.next() % 25 + 1)).map { _ in op() }]
         }
     }
 
-    private static func assertSafe(_ html: String, file: StaticString = #filePath, line: UInt = #line) {
+    private static func assertSafe(_ html: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let lower = html.lowercased()
         XCTAssertFalse(lower.contains("<script"), "script tag", file: file, line: line)
         XCTAssertFalse(lower.contains("<iframe"), "iframe tag", file: file, line: line)
-        let tagPattern = try! NSRegularExpression(pattern: "<([^/!][^\\s>]*)")
+        let tagPattern = try NSRegularExpression(pattern: "<([^/!][^\\s>]*)")
         for match in tagPattern.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             let tag = (html as NSString).substring(with: match.range(at: 1))
             XCTAssertTrue(WidgetNames.isTag(tag), "bad tag \(tag)", file: file, line: line)
         }
-        let attributePattern = try! NSRegularExpression(pattern: "<[A-Za-z][A-Za-z0-9-]*((?:\\s+[^\\s=>]+=\"[^\"]*\")*)\\s*>")
+        let attributePattern = try NSRegularExpression(pattern: "<[A-Za-z][A-Za-z0-9-]*((?:\\s+[^\\s=>]+=\"[^\"]*\")*)\\s*>")
         var checked = 0
         for match in attributePattern.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             let attributes = (html as NSString).substring(with: match.range(at: 1))
-            for pair in try! NSRegularExpression(pattern: "\\s+([^\\s=>]+)=\"").matches(in: attributes, range: NSRange(attributes.startIndex..., in: attributes)) {
+            for pair in try NSRegularExpression(pattern: "\\s+([^\\s=>]+)=\"").matches(in: attributes, range: NSRange(attributes.startIndex..., in: attributes)) {
                 let name = (attributes as NSString).substring(with: pair.range(at: 1))
                 XCTAssertTrue(WidgetNames.isAttribute(name), "bad attribute \(name)", file: file, line: line)
                 XCTAssertFalse(name.lowercased().hasPrefix("on"), "event handler \(name)", file: file, line: line)
@@ -150,11 +150,11 @@ final class RendererFuzzTests: XCTestCase {
             checked += 1
         }
         let tagsInHTML = tagPattern.numberOfMatches(in: html, range: NSRange(html.startIndex..., in: html))
-        let styleBodies = try! NSRegularExpression(pattern: "<style[^>]*>").numberOfMatches(in: html, range: NSRange(html.startIndex..., in: html))
+        let styleBodies = try NSRegularExpression(pattern: "<style[^>]*>").numberOfMatches(in: html, range: NSRange(html.startIndex..., in: html))
         XCTAssertGreaterThanOrEqual(checked + styleBodies, tagsInHTML - styleBodies * 0, "every element parses as name + quoted attributes", file: file, line: line)
     }
 
-    func testHostileNamesNeverReachTheMarkup() {
+    func testHostileNamesNeverReachTheMarkup() throws {
         let dom = WidgetDOM()
         var violations = 0
         dom.onViolation = { _ in violations += 1 }
@@ -165,7 +165,7 @@ final class RendererFuzzTests: XCTestCase {
         dom.apply(["op": "style", "id": 6, "name": "color\";x:1", "value": "red"])
         dom.apply(["op": "attr", "id": 6, "name": "title", "value": "\"><script>alert(1)</script>"])
         let html = dom.serialize(theme: "light")
-        RendererFuzzTests.assertSafe(html)
+        try RendererFuzzTests.assertSafe(html)
         XCTAssertFalse(html.contains("onclick"))
         XCTAssertFalse(html.contains("onload"))
         XCTAssertFalse(html.contains("data-lh-id=\"99\""))
@@ -182,7 +182,7 @@ final class RendererFuzzTests: XCTestCase {
         }
         var typedStyles = 0
         for round in 0..<800 {
-            let batch: [[String: Any]] = (0..<Int(random.next() % 12 + 1)).map { _ in
+            let batch: [[String: Any]] = (0..<Int(clamping: random.next() % 12 + 1)).map { _ in
                 if chance(40) {
                     var o: [String: Any] = ["op": "style", "id": id(), "name": chance(25) ? pick(RendererFuzzTests.hostileNames) : pick(["transform", "opacity", "color", "left", "width", "background"]), "value": value()]
                     if chance(50) { o["important"] = chance(50) }
@@ -238,7 +238,7 @@ final class RendererFuzzTests: XCTestCase {
             dom.apply(["op": "el", "id": 1, "tag": "body", "attrs": [], "adopt": "body"])
         }
         for round in 0..<600 {
-            let batch: [[String: Any]] = (0..<Int(random.next() % 12 + 1)).map { _ in
+            let batch: [[String: Any]] = (0..<Int(clamping: random.next() % 12 + 1)).map { _ in
                 var o = op()
                 if o["op"] as? String == "canvas" {
                     o = ["op": "data", "id": id(), "data": "x"]
@@ -258,7 +258,7 @@ final class RendererFuzzTests: XCTestCase {
         XCTAssertEqual(warm.serialize(theme: "dark"), WidgetDOM.invalidatingCaches(cold).serialize(theme: "dark"))
     }
 
-    func testCompositorStaysWithinItsBudget() {
+    func testCompositorStaysWithinItsBudget() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
         window.contentView?.addSubview(renderer.view)
@@ -269,8 +269,8 @@ final class RendererFuzzTests: XCTestCase {
             ops.append(["op": "el", "id": 100 + i, "tag": "div", "attrs": [["class", "big"]]])
             ops.append(["op": "ins", "id": 100 + i, "parent": 1])
         }
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
         XCTAssertLessThanOrEqual(renderer.compositedCount, WidgetCompositor.maxLayers)
         renderer.destroy()
     }
@@ -313,7 +313,7 @@ final class RendererFuzzTests: XCTestCase {
         }
     }
 
-    func testRendererSurvivesRandomAndHostileMessages() {
+    func testRendererSurvivesRandomAndHostileMessages() throws {
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
         var posted = 0
         renderer.onMessage = { json in
@@ -329,7 +329,7 @@ final class RendererFuzzTests: XCTestCase {
             }
             renderer.send(json)
             if round % 50 == 0 {
-                RendererFuzzTests.assertSafe(renderer.dom.serialize(theme: "light"))
+                try RendererFuzzTests.assertSafe(renderer.dom.serialize(theme: "light"))
                 let canvasPixels = renderer.canvases.values.reduce(0) { $0 + $1.pixelCount }
                 XCTAssertLessThanOrEqual(canvasPixels, LiteHTMLWidgetRenderer.maxCanvasPixels)
             }
@@ -337,7 +337,7 @@ final class RendererFuzzTests: XCTestCase {
         renderer.send("{not json")
         renderer.send("{\"type\":\"ops\",\"ops\":\"nope\"}")
         renderer.send("[1,2,3]")
-        RendererFuzzTests.assertSafe(renderer.dom.serialize(theme: "dark"))
+        try RendererFuzzTests.assertSafe(renderer.dom.serialize(theme: "dark"))
         XCTAssertGreaterThan(posted, 0)
         XCTAssertLessThan(Date().timeIntervalSince(start), 120)
         renderer.destroy()

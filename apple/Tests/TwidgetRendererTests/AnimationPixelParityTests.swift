@@ -3,9 +3,9 @@ import Cocoa
 @testable import TwidgetRenderer
 
 final class AnimationPixelParityTests: XCTestCase {
-    private func pixels(transform: CGAffineTransform, opacity: Float, scale: CGFloat, box: CGSize) -> Data {
-        let width = Int((box.width + 136) * scale), height = Int((box.height + 72) * scale)
-        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    private func pixels(transform: CGAffineTransform, opacity: Float, scale: CGFloat, box: CGSize) throws -> Data {
+        let width = Int(saturating: (box.width + 136) * scale), height = Int(saturating: (box.height + 72) * scale)
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.scaleBy(x: scale, y: scale)
         context.setFillColor(CGColor(red: 0.09, green: 0.11, blue: 0.15, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: box.width + 136, height: box.height + 72))
@@ -17,7 +17,7 @@ final class AnimationPixelParityTests: XCTestCase {
         context.fillPath()
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.65))
         context.fill(CGRect(x: -box.width * 7 / 24, y: -3, width: box.width * 14 / 24, height: 2))
-        return Data(bytes: context.data!, count: width * height * 4)
+        return Data(bytes: try XCTUnwrap(context.data), count: width * height * 4)
     }
 
     private func interpolated(_ track: WidgetCompositor.Track, at progress: Double) -> (CGAffineTransform, Float) {
@@ -45,7 +45,7 @@ final class AnimationPixelParityTests: XCTestCase {
             let now = baked.start + baked.spec.delay + progress * baked.spec.duration
             let sampled = animator.sample(now: now)[7] ?? []
             let transform = CSSTransform.parse(sampled.first { $0.0 == "transform" }?.1 ?? base["transform"], box: box) ?? .identity
-            let opacity = Float(sampled.first { $0.0 == "opacity" }?.1 ?? base["opacity"] ?? "1")!
+            let opacity = try XCTUnwrap(Float(sampled.first { $0.0 == "opacity" }?.1 ?? base["opacity"] ?? "1"))
             let candidate = interpolated(track, at: progress)
             for corner in [CGPoint(x: -box.width / 2, y: -box.height / 2), CGPoint(x: box.width / 2, y: -box.height / 2), CGPoint(x: -box.width / 2, y: box.height / 2), CGPoint(x: box.width / 2, y: box.height / 2)] {
                 let expected = corner.applying(transform), actual = corner.applying(candidate.0)
@@ -53,8 +53,8 @@ final class AnimationPixelParityTests: XCTestCase {
             }
             maximumOpacityDifference = max(maximumOpacityDifference, abs(opacity - candidate.1))
             for scale: CGFloat in [1, 2] {
-                let expected = pixels(transform: transform, opacity: opacity, scale: scale, box: box)
-                let actual = pixels(transform: candidate.0, opacity: candidate.1, scale: scale, box: box)
+                let expected = try pixels(transform: transform, opacity: opacity, scale: scale, box: box)
+                let actual = try pixels(transform: candidate.0, opacity: candidate.1, scale: scale, box: box)
                 if expected != actual {
                     differentFrames += 1
                     maximumChannelDifference = max(maximumChannelDifference, zip(expected, actual).map { abs(Int($0) - Int($1)) }.max() ?? 0)
