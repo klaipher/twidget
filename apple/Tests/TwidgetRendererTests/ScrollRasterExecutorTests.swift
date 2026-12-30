@@ -29,8 +29,10 @@ final class ScrollRasterExecutorTests: XCTestCase {
                 CATransaction.commit()
                 finished.signal()
             }
-            finished.wait()
-            return result ?? body()
+            while true {
+                finished.wait()
+                if let value = result { return value }
+            }
         }
 
         func sync<T>(_ body: () -> T) -> T {

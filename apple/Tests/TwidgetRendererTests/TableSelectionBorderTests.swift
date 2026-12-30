@@ -57,11 +57,15 @@ final class TableSelectionBorderTests: XCTestCase {
         XCTAssertFalse(borders.isEmpty)
         for selection in selections {
             executor.async {
-                 do {let target = try XCTUnwrap(renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection })
-                let id = renderer.dom.publicId(target)
-                renderer.noteUserInput()
-                renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
-            } catch { XCTFail("\(error)") } }
+                do {
+                    let target = try XCTUnwrap(renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection })
+                    let id = renderer.dom.publicId(target)
+                    renderer.noteUserInput()
+                    renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
+                } catch {
+                    XCTFail("\(error)")
+                }
+            }
             pump(0.8)
             XCTAssertNil(host.diagnostics.dead)
             try queue.sync {

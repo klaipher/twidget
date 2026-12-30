@@ -17,20 +17,3 @@ func logFailure(_ what: StaticString, _ error: any Error, file: StaticString = #
     let text = "could not \(what) at \(file):\(line): \(error.domain) \(error.code)"
     os.Logger(subsystem: "failure", category: "quiet").error("\(text, privacy: .public)")
 }
-
-extension FileManager {
-    /// Removes the file or folder. One that is not there is not a failure.
-    func removeIfPresent(at url: URL, file: StaticString = #fileID, line: UInt = #line) {
-        self.removeIfPresent(atPath: url.path(percentEncoded: false), file: file, line: line)
-    }
-
-    func removeIfPresent(atPath path: String, file: StaticString = #fileID, line: UInt = #line) {
-        do {
-            try self.removeItem(atPath: path)
-        } catch CocoaError.fileNoSuchFile {
-            return
-        } catch {
-            logFailure("remove a file", error, file: file, line: line)
-        }
-    }
-}

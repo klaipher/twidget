@@ -12,21 +12,22 @@ func awaitState(_ predicate: () -> Bool) {
     while !predicate() && Date() < deadline { settle(0.05) }
 }
 func save(_ pixels: [UInt8], _ path: URL) throws {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 720, pixelsHigh: 480, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 720 * 4, bitsPerPixel: 32)!
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 720, pixelsHigh: 480, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 720 * 4, bitsPerPixel: 32), let bitmap = rep.bitmapData else { throw CocoaError(.fileWriteUnknown) }
     for i in stride(from: 0, to: pixels.count, by: 4) {
-        rep.bitmapData![i] = pixels[i + 2]
-        rep.bitmapData![i + 1] = pixels[i + 1]
-        rep.bitmapData![i + 2] = pixels[i]
-        rep.bitmapData![i + 3] = pixels[i + 3]
+        bitmap[i] = pixels[i + 2]
+        bitmap[i + 1] = pixels[i + 1]
+        bitmap[i + 2] = pixels[i]
+        bitmap[i + 3] = pixels[i + 3]
     }
-    try rep.representation(using: .png, properties: [:])!.write(to: path)
+    guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+    try png.write(to: path)
 }
 require(CommandLine.arguments.count >= 3, "usage: VerifySolar input.html output-directory [--jsc]")
 HTML3DSession.register()
 if CommandLine.arguments.contains("--jsc") { HTMLScript.runtime = JSCScriptRuntime.shared }
 let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 require(raw.count <= 32767, "HTML exceeds 32767 bytes")
-let source = String(data: raw, encoding: .utf8)!
+guard let source = String(data: raw, encoding: .utf8) else { fatalError("the input is not UTF-8") }
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 guard let script = HTMLScript.make(html: source) else { fatalError("missing script") }

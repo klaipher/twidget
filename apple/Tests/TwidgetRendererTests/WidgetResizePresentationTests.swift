@@ -47,12 +47,16 @@ final class WidgetResizePresentationTests: XCTestCase {
             let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0))
             executor.async {
-                 do {let node = try XCTUnwrap(renderer.dom.nodes.values.first { $0.attribute("id") == "more" })
-                let rect = try XCTUnwrap(renderer.elementBounds()[renderer.dom.publicId(node)])
-                let point = CGPoint(x: rect.midX, y: rect.midY)
-                renderer.handleMouseDown(point, event: down)
-                renderer.handleMouseUp(point, event: up)
-            } catch { XCTFail("\(error)") } }
+                do {
+                    let node = try XCTUnwrap(renderer.dom.nodes.values.first { $0.attribute("id") == "more" })
+                    let rect = try XCTUnwrap(renderer.elementBounds()[renderer.dom.publicId(node)])
+                    let point = CGPoint(x: rect.midX, y: rect.midY)
+                    renderer.handleMouseDown(point, event: down)
+                    renderer.handleMouseUp(point, event: up)
+                } catch {
+                    XCTFail("\(error)")
+                }
+            }
             pump { ready(height: height) }
             XCTAssertTrue(renderer.view.isDescendant(of: host.view))
             XCTAssertEqual(renderer.view.frame.height, height, accuracy: 1)

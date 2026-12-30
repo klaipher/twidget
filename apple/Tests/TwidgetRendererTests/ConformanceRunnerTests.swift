@@ -403,7 +403,7 @@ final class ConformanceRunnerTests: XCTestCase {
             let screenHeight = NSScreen.screens.first?.frame.height ?? 0
             let chunks = 4
             for _ in 0..<chunks {
-                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(saturating: -dy / Double(chunks)), wheel2: 0, wheel3: 0) else {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(clamping: Int(saturating: -dy / Double(chunks))), wheel2: 0, wheel3: 0) else {
                     return
                 }
                 cg.location = CGPoint(x: onScreen.x, y: screenHeight - onScreen.y)

@@ -70,7 +70,7 @@ final class DamageBandTests: XCTestCase {
         var failures: [String] = []
         for step in 0..<240 {
             for i in bars.indices {
-                let mode = Int(saturating: next() * 6)
+                let mode = Int(exactly: (next() * 6).rounded(.down)) ?? 5
                 switch mode {
                 case 0:
                     bars[i].height = max(0, bars[i].height + (next() - 0.5) * 6)
