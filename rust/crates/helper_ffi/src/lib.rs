@@ -12,6 +12,7 @@
 //! the helper's Rust threads does.
 
 #![deny(unsafe_op_in_unsafe_fn)]
+#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block))]
 
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -300,8 +301,12 @@ pub unsafe extern "C" fn tw_helper_serve(
     entry(|| {
         // SAFETY: the caller's promise: NULL or a writable size_t, borrowed for this call alone.
         let Some(reason_size) = (unsafe { reason_size.as_mut() }) else { return std::ptr::null_mut() };
-        // SAFETY: the caller's promise: each table NULL or readable during the call; each is read once and copied.
-        let (stream, platform, lockdown) = unsafe { (stream.as_ref().copied(), platform.as_ref().copied(), lockdown.as_ref().copied()) };
+        // SAFETY: the caller's promise: NULL or readable during the call; read once and copied.
+        let stream = unsafe { stream.as_ref() }.copied();
+        // SAFETY: the caller's promise: NULL or readable during the call; read once and copied.
+        let platform = unsafe { platform.as_ref() }.copied();
+        // SAFETY: the caller's promise: NULL or readable during the call; read once and copied.
+        let lockdown = unsafe { lockdown.as_ref() }.copied();
         let reason = match (Glue::new(stream, platform), lockdown.map(|l| l.lockdown.map(|call| (l.context, call)))) {
             (Err(why), _) => why.as_bytes().to_vec(),
             (Ok(_), Some(None)) => b"tw_helper_serve: the lockdown has no callback".to_vec(),
@@ -309,9 +314,10 @@ pub unsafe extern "C" fn tw_helper_serve(
                 let lock = lockdown.flatten().map(|(context, call)| {
                     move || {
                         let mut size = 0usize;
-                        // SAFETY: the glue's lockdown with its context, on this thread during tw_helper_serve; its text
-                        // is readable for `size` bytes until serving returns, and is copied at once.
-                        unsafe { borrowed(call(context, &mut size), size).to_vec() }
+                        // SAFETY: the glue's lockdown with its context, on this thread during tw_helper_serve.
+                        let text = unsafe { call(context, &mut size) };
+                        // SAFETY: the text is readable for `size` bytes until serving returns, and is copied at once.
+                        unsafe { borrowed(text, size) }.to_vec()
                     }
                 });
                 // SAFETY: the caller's promise: `build` NULL or readable for `build_size` bytes during the call.

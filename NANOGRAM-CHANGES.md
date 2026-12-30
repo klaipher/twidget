@@ -35,6 +35,13 @@ pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin
   `rust/fuzz/`.
 - Upstream: no.
 
+### Rust edition and C interface helpers (2026-12-30)
+- What: `litehtml/html5` on edition 2024; `lh-html5-ffi` and the helper's C interface read the caller's bytes through
+  one checked helper each.
+- Where: `litehtml/html5/*/Cargo.toml`, `litehtml/html5/ffi/src/lib.rs`, `rust/crates/helper_ffi/src/lib.rs`, one
+  pattern in the vendored `html5ever` tree builder.
+- Upstream: yes, as is.
+
 ### gumbo limits (from the iOS app's fork)
 - What: the bundled gumbo parses in linear time and bounded memory: limits for tree depth, attributes, nodes,
   formatting elements, total attributes and bytes; tree freed without recursion; two tokenizer and tag-name fixes.

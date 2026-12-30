@@ -44,26 +44,34 @@ fn boxed(flat: Flat) -> *mut LhParse {
     Box::into_raw(out)
 }
 
+/// The caller's bytes: empty for a null pointer, a zero length or a length no allocation can have.
+///
+/// # Safety
+/// A non-null `data` with `len` at most `isize::MAX` points to `len` readable bytes that live and do not change for `'a`.
+unsafe fn borrowed<'a>(data: *const u8, len: usize) -> &'a [u8] {
+    if data.is_null() || len == 0 || len > isize::MAX as usize {
+        return &[];
+    }
+    // SAFETY: the caller's promise, `len` within isize.
+    unsafe { std::slice::from_raw_parts(data, len) }
+}
+
 /// The tree of `len` bytes of HTML. Any bytes are accepted (bad UTF-8 is replaced); a null `input` is empty. The
 /// result is owned by the caller until [`lh_html5_free`], does not borrow `input`, and may be read and freed on any
 /// thread.
 ///
 /// # Safety
-/// `input` must point to `len` readable bytes (`len` at most `isize::MAX`), or be null.
-#[no_mangle]
+/// `input` must point to `len` readable bytes, or be null. A `len` over `isize::MAX` is read as an empty page.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn lh_html5_parse(input: *const u8, len: usize, fragment: bool) -> *mut LhParse {
-    let bytes: &[u8] = if input.is_null() || len == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller guarantees `len` readable bytes at `input` for the duration of this call.
-        unsafe { std::slice::from_raw_parts(input, len) }
-    };
+    // SAFETY: the caller's promise for `input` and `len`.
+    let bytes = unsafe { borrowed(input, len) };
     boxed(parse(bytes, fragment, Limits::default()))
 }
 
 /// # Safety
 /// `result` must be null or a pointer returned by `lh_html5_parse` and not freed before.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn lh_html5_free(result: *mut LhParse) {
     if !result.is_null() {
         // SAFETY: the pointer came from Box::into_raw in `boxed` and is freed once.
@@ -71,7 +79,7 @@ pub unsafe extern "C" fn lh_html5_free(result: *mut LhParse) {
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn lh_html5_tag_count() -> u32 {
     lh_html5::TAGS.len() as u32
 }
@@ -110,5 +118,19 @@ mod tests {
         unsafe { lh_html5_free(parsed) };
         // SAFETY: null is accepted.
         unsafe { lh_html5_free(std::ptr::null_mut()) };
+        // SAFETY: a length over `isize::MAX` is not read.
+        let parsed = unsafe { lh_html5_parse(b"x".as_ptr(), usize::MAX, false) };
+        // SAFETY: a live result, read before it is freed.
+        assert_eq!(unsafe { &*parsed }.strings_len, {
+            // SAFETY: a null input.
+            let empty = unsafe { lh_html5_parse(std::ptr::null(), 0, false) };
+            // SAFETY: a live result, read before it is freed.
+            let len = unsafe { &*empty }.strings_len;
+            // SAFETY: freed once.
+            unsafe { lh_html5_free(empty) };
+            len
+        });
+        // SAFETY: freed once.
+        unsafe { lh_html5_free(parsed) };
     }
 }
