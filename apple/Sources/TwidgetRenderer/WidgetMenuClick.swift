@@ -1,4 +1,4 @@
-import AppKit
+public import AppKit
 
 extension LiteHTMLWidgetRenderer {
     @preconcurrency @MainActor

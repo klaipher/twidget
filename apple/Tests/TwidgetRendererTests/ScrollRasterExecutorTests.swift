@@ -38,7 +38,7 @@ final class ScrollRasterExecutorTests: XCTestCase {
         }
 
         func sync<T>(_ body: () throws -> T) throws -> T {
-            let result: Result<T, Error> = withoutActuallyEscaping(body) { block in
+            let result: Result<T, any Error> = withoutActuallyEscaping(body) { block in
                 execute { Result { try block() } }
             }
             return try result.get()

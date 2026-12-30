@@ -2,6 +2,7 @@ import XCTest
 import AppKit
 import WidgetSandbox
 @testable import TwidgetRenderer
+import LiteHTML
 
 final class WidgetSafeAreaTests: XCTestCase {
     private func pump(_ seconds: TimeInterval, until done: () -> Bool = { false }) {

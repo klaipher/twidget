@@ -1,4 +1,4 @@
-import AppKit
+public import AppKit
 
 public final class MagicMoveStage {
     public struct Snapshot {

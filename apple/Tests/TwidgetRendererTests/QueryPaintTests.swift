@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 @testable import TwidgetRenderer
+import LiteHTML
 
 final class QueryPaintTests: XCTestCase {
     private func pump(_ seconds: TimeInterval, step: TimeInterval = 0.002, until done: () -> Bool = { false }) {

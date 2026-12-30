@@ -1,4 +1,4 @@
-import CoreGraphics
+public import CoreGraphics
 
 public struct WidgetResizeDiff: Equatable, Sendable {
     public let oldHeight: CGFloat

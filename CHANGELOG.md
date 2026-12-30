@@ -4,6 +4,12 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- **Swift 7 upcoming features** (2026-12-30): the Swift targets and their tests turn on `ExistentialAny`,
+  `InternalImportsByDefault`, `MemberImportVisibility`, `NonisolatedNonsendingByDefault`, `InferIsolatedConformances` and
+  `ImmutableWeakCaptures`; a new use of a deprecated call and six other clean diagnostic groups is an error, also a
+  deprecated call in C and C++. Sources say `any` and `public import`; the public symbols are the same as before. The `CVDisplayLink` clocks say why they stay in `@diagnose`. The lab
+  packages under `apple/` move to tools 6.2 with the same settings; `LiteHTMLLab` still does not compile, as before,
+  because of its `CGWindowListCreateImage` call.
 - **Rust** (2026-12-30): the HTML parser workspace (`litehtml/html5`) is on edition 2024. Both C interfaces
   (`lh-html5-ffi`, the helper's) state why each unsafe block holds under lints, and read the caller's bytes through one
   checked helper each; the parser reads a length over `isize::MAX` as an empty page.

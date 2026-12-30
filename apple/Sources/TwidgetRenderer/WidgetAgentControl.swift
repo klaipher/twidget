@@ -1,4 +1,4 @@
-import Cocoa
+public import Cocoa
 
 public struct WidgetAgentKey {
     let down: WidgetKeyEvent

@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 import WidgetSandbox
 @testable import TwidgetRenderer
+import LiteHTML
 
 final class ScopedWidgetMotionTests: XCTestCase {
     private func pump(_ seconds: TimeInterval, until done: () -> Bool = { false }) {

@@ -1,7 +1,7 @@
 import Foundation
-import QuartzCore
-import Twidget3D
-import WidgetSandbox
+public import QuartzCore
+public import Twidget3D
+public import WidgetSandbox
 
 public final class Twidget3DBackend: Widget3DBackend {
     public static let limits: HTML3DLimits = {
@@ -21,7 +21,7 @@ public final class Twidget3DBackend: Widget3DBackend {
         Twidget3D.sandboxAdapterSource
     }
 
-    public func makeSurface() -> Widget3DSurface {
+    public func makeSurface() -> any Widget3DSurface {
         Twidget3DSurface(session: HTML3DSession(limits: Self.limits))
     }
 

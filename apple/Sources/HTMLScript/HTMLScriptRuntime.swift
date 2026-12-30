@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 public indirect enum HTMLScriptValue: Equatable, Sendable {
     case undefined
@@ -73,9 +73,9 @@ public protocol HTMLScriptContext: AnyObject {
 }
 
 public protocol HTMLScriptRuntime: AnyObject, Sendable {
-    func makeContext(name: String, callLimit: TimeInterval) -> HTMLScriptContext
+    func makeContext(name: String, callLimit: TimeInterval) -> any HTMLScriptContext
 }
 
 public protocol HTMLScriptLibrary: AnyObject {
-    func install(in context: HTMLScriptContext, limit: TimeInterval) throws
+    func install(in context: any HTMLScriptContext, limit: TimeInterval) throws
 }

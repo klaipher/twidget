@@ -1,4 +1,4 @@
-// swift-tools-version:5.5
+// swift-tools-version:6.2
 import PackageDescription
 
 let package = Package(
@@ -25,3 +25,19 @@ let package = Package(
             linkerSettings: [.linkedFramework("WebKit")]),
     ]
 )
+
+// The language features Swift 7 turns on by default, and the warnings that are errors.
+for target in package.targets {
+    var settings = target.swiftSettings ?? []
+    settings += [
+        "ExistentialAny", "InternalImportsByDefault", "MemberImportVisibility", "NonisolatedNonsendingByDefault",
+        "InferIsolatedConformances", "ImmutableWeakCaptures",
+    ].map { .enableUpcomingFeature($0) }
+    // A new use of one of these is an error. A deprecated call that stays says why at its declaration (@diagnose).
+    settings += [
+        "DeprecatedDeclaration", "ExistentialAny", "ImplicitStrongCapture", "NoUsage", "SendableClosureCaptures",
+        "UnnecessaryEffectMarker", "VariableNeverMutated",
+    ].map { .treatWarning($0, as: .error) }
+    target.swiftSettings = settings
+}
+package.swiftLanguageModes = [.v5]

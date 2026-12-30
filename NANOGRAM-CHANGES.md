@@ -5,6 +5,14 @@ html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d
 7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
 pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin, merged 2026-12-26). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
+### Swift 7 upcoming features
+- What: six upcoming features on every Swift target and test, the clean diagnostic groups as errors (`Package.swift`);
+  explicit `any` and `public import` in the sources.
+- Upstream: no. A merge that brings upstream Swift code needs `any`, an import of every module whose members it uses
+  and `public import` where the public API needs the module; a `public extension` of an imported type without it makes
+  the members internal without a diagnostic. A new `nonisolated async` function that must leave the caller's actor is
+  `@concurrent`.
+
 ### libc++ extensive checks in the C++ renderer
 - What: `TwidgetLitehtml` and `LiteHTML` are compiled with `_LIBCPP_HARDENING_MODE_EXTENSIVE`.
 - Where: `hardenedCxxSettings` in `Package.swift`.

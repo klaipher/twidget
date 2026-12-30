@@ -46,7 +46,7 @@ func loadMessages() -> [Message] {
     var out: [Message] = []
     let files = (try? FileManager.default.contentsOfDirectory(atPath: chatsDir.path).filter { $0.hasSuffix(".chat") }.sorted()) ?? []
     for file in files {
-        let text = (try? String(contentsOf: chatsDir.appendingPathComponent(file))) ?? ""
+        let text = (try? String(contentsOf: chatsDir.appendingPathComponent(file), encoding: .utf8)) ?? ""
         var current: [String]? = nil
         var index = 0
         func flush() {
@@ -159,8 +159,8 @@ final class Tile {
 
 final class GPUTarget {
     let surface: IOSurface
-    let texture: MTLTexture
-    init?(device: MTLDevice, width: Int, height: Int, space: CGColorSpace) {
+    let texture: any MTLTexture
+    init?(device: any MTLDevice, width: Int, height: Int, space: CGColorSpace) {
         guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x42475241]) else { return nil }
         if let plist = space.copyPropertyList() { IOSurfaceSetValue(unsafeBitCast(surface, to: IOSurfaceRef.self), kIOSurfaceColorSpace, plist) }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
@@ -179,7 +179,7 @@ final class GPUPipeline {
     var previous: (size: CGSize, list: LHDisplayList, tiles: [Tile])?
     var pools: [Int: [GPUTarget]] = [:]
     var current: [Int: GPUTarget] = [:]
-    var inFlight: MTLCommandBuffer?
+    var inFlight: (any MTLCommandBuffer)?
     var waits = 0
 
     func target(_ index: Int, _ width: Int, _ height: Int) -> GPUTarget? {
@@ -198,7 +198,7 @@ final class GPUPipeline {
             inFlight.waitUntilCompleted()
         }
         inFlight = nil
-        var asyncBuffer: MTLCommandBuffer?
+        var asyncBuffer: (any MTLCommandBuffer)?
         let document = LHDocument(html: wrap(html), css: bubbleCSS, previous: previousDocument)
         previousDocument = document
         document.colorSpace = renderSpace
@@ -553,7 +553,7 @@ final class Presenter: NSObject {
     let fps = Double(option("--fps") ?? "60") ?? 60
     let metalProbe = args.contains("--metal-probe")
     var metalLayer: CAMetalLayer?
-    var metalQueue: MTLCommandQueue?
+    var metalQueue: (any MTLCommandQueue)?
     var gpuMs = 0.0
     var probeFrame = 0
 
@@ -843,7 +843,7 @@ case "threetest":
     function render() { return '<p>frames ' + frames + '</p>'; }
     </script>
     """
-    let script = HTMLScript.make(html: option("--html").flatMap { try? String(contentsOfFile: $0) } ?? html)!
+    let script = HTMLScript.make(html: option("--html").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? html)!
     guard let scene = script.scene3D, let layer = scene.makeLayer() else { print("no 3D session"); exit(1) }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
     window.ignoresMouseEvents = true
@@ -904,8 +904,8 @@ case "gpu":
     let space = renderSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
     final class TileTarget {
         let surface: IOSurface
-        let texture: MTLTexture
-        init?(device: MTLDevice, width: Int, height: Int, space: CGColorSpace) {
+        let texture: any MTLTexture
+        init?(device: any MTLDevice, width: Int, height: Int, space: CGColorSpace) {
             guard let surface = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x42475241]) else { return nil }
             if let plist = space.copyPropertyList() { IOSurfaceSetValue(unsafeBitCast(surface, to: IOSurfaceRef.self), kIOSurfaceColorSpace, plist) }
             let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)

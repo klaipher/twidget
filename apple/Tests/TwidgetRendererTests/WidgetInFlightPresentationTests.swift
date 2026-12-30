@@ -3,6 +3,7 @@ import XCTest
 import IOSurface
 import WidgetSandbox
 @testable import TwidgetRenderer
+import LiteHTML
 
 final class WidgetInFlightPresentationTests: XCTestCase {
     private final class VisibleWindow: NSWindow {
@@ -76,7 +77,7 @@ final class WidgetInFlightPresentationTests: XCTestCase {
     }
 
     private func onExecutor<T>(_ session: Session, _ body: @escaping () throws -> T) throws -> T {
-        var completed: Result<T, Error>?
+        var completed: Result<T, any Error>?
         session.executor.urgent {
             let result = Result { try body() }
             DispatchQueue.main.async { completed = result }

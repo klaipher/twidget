@@ -8,6 +8,7 @@ import Synchronization
 ///
 /// CVDisplayLink is deprecated and stays: a CADisplayLink comes only from a view, window or screen on the main thread and
 /// ticks a run loop, while this clock is started and stopped on the script thread and knows only a display id.
+@diagnose(DeprecatedDeclaration, as: ignored, reason: "CVDisplayLink ticks a display id on the caller's executor")
 final class HTMLScriptClock: @unchecked Sendable {
     private var link: CVDisplayLink?
     private let pending = Atomic<Bool>(false)

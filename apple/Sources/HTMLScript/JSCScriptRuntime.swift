@@ -1,5 +1,5 @@
-import Foundation
-import JavaScriptCore
+public import Foundation
+public import JavaScriptCore
 
 /// Sendable: its state is only touched on the thread that runs the scripts (`HTMLScriptEngine.thread`).
 @safe public final class JSCScriptRuntime: HTMLScriptRuntime, @unchecked Sendable {
@@ -38,7 +38,7 @@ import JavaScriptCore
         return unsafe setLimit != nil
     }
 
-    public func makeContext(name: String, callLimit: TimeInterval) -> HTMLScriptContext {
+    public func makeContext(name: String, callLimit: TimeInterval) -> any HTMLScriptContext {
         _ = machine
         if callLimit != defaultLimit {
             defaultLimit = callLimit

@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 import WidgetSandbox
 @testable import TwidgetRenderer
+import LiteHTML
 
 final class SwipeWidgetRegressionTests: XCTestCase {
     private final class VisibleWindow: NSWindow {

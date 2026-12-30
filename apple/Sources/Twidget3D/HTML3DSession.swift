@@ -1,6 +1,6 @@
-import Foundation
+public import Foundation
 import Metal
-import QuartzCore
+public import QuartzCore
 import simd
 import Synchronization
 
@@ -96,11 +96,11 @@ final class HTML3DGPU: @unchecked Sendable {
     static let colorFormat: MTLPixelFormat = .bgra8Unorm_srgb
     static let depthFormat: MTLPixelFormat = .depth32Float
 
-    let device: MTLDevice
-    let commandQueue: MTLCommandQueue
-    let dummyBuffer: MTLBuffer
-    let dummyDepth: MTLTexture
-    let shadowSampler: MTLSamplerState
+    let device: any MTLDevice
+    let commandQueue: any MTLCommandQueue
+    let dummyBuffer: any MTLBuffer
+    let dummyDepth: any MTLTexture
+    let shadowSampler: any MTLSamplerState
     let memorylessTargets: Bool
     private struct State {
         var compiled: Pipelines?
@@ -138,13 +138,13 @@ final class HTML3DGPU: @unchecked Sendable {
 
     /// Pipeline and depth stencil states are immutable and thread-safe.
     struct Pipelines: @unchecked Sendable {
-        let mesh: MTLRenderPipelineState
-        let meshBlend: MTLRenderPipelineState
-        let points: MTLRenderPipelineState
-        let pointsBlend: MTLRenderPipelineState
-        let shadow: MTLRenderPipelineState
-        let depthStates: [MTLDepthStencilState]
-        let shadowDepth: MTLDepthStencilState
+        let mesh: any MTLRenderPipelineState
+        let meshBlend: any MTLRenderPipelineState
+        let points: any MTLRenderPipelineState
+        let pointsBlend: any MTLRenderPipelineState
+        let shadow: any MTLRenderPipelineState
+        let depthStates: [any MTLDepthStencilState]
+        let shadowDepth: any MTLDepthStencilState
     }
 
     private init?() {
@@ -201,7 +201,7 @@ final class HTML3DGPU: @unchecked Sendable {
               let shadowVertex = library.makeFunction(name: "html3DShadowVertex") else {
             return nil
         }
-        func color(_ vertex: MTLFunction, _ fragment: MTLFunction, blend: Bool) -> MTLRenderPipelineState? {
+        func color(_ vertex: any MTLFunction, _ fragment: any MTLFunction, blend: Bool) -> any MTLRenderPipelineState? {
             let desc = MTLRenderPipelineDescriptor()
             desc.vertexFunction = vertex
             desc.fragmentFunction = fragment
@@ -230,7 +230,7 @@ final class HTML3DGPU: @unchecked Sendable {
               let shadow = try? device.makeRenderPipelineState(descriptor: shadowDesc) else {
             return nil
         }
-        var depthStates: [MTLDepthStencilState] = []
+        var depthStates: [any MTLDepthStencilState] = []
         for index in 0 ..< 4 {
             let desc = MTLDepthStencilDescriptor()
             desc.depthCompareFunction = index & 1 != 0 ? .lessEqual : .always
@@ -295,11 +295,11 @@ public struct HTML3DLimits: Sendable {
 public final class HTML3DSession: @unchecked Sendable {
     /// Immutable once made; the buffers are only read after that.
     private struct Geometry: @unchecked Sendable {
-        let positions: MTLBuffer
-        let normals: MTLBuffer?
-        let colors: MTLBuffer?
+        let positions: any MTLBuffer
+        let normals: any MTLBuffer?
+        let colors: any MTLBuffer?
         let colorSize: UInt32
-        let index: MTLBuffer?
+        let index: any MTLBuffer?
         let indexType: MTLIndexType
         let vertexCount: Int
         let indexCount: Int
@@ -312,14 +312,14 @@ public final class HTML3DSession: @unchecked Sendable {
 
     /// The buffers go back into use only after the rotation in `InstanceSlots` comes round.
     private struct InstanceSet: @unchecked Sendable {
-        let matrices: MTLBuffer
-        let colors: MTLBuffer?
+        let matrices: any MTLBuffer
+        let colors: any MTLBuffer?
         let count: Int
     }
 
     private struct InstanceSlots {
-        var matrices: [MTLBuffer?] = Array(repeating: nil, count: 5)
-        var colors: [MTLBuffer?] = Array(repeating: nil, count: 5)
+        var matrices: [any MTLBuffer?] = Array(repeating: nil, count: 5)
+        var colors: [any MTLBuffer?] = Array(repeating: nil, count: 5)
         var next = 0
     }
 
@@ -390,13 +390,13 @@ public final class HTML3DSession: @unchecked Sendable {
     private let renderQueue = DispatchQueue(label: "HTML3D", qos: .userInteractive)
     private let inFlight = DispatchSemaphore(value: 3)
     private var working: [Float] = []
-    private var ring: [MTLBuffer?] = [nil, nil, nil]
+    private var ring: [any MTLBuffer?] = [nil, nil, nil]
     private var ringIndex = 0
-    private var colorTarget: MTLTexture?
-    private var depthTarget: MTLTexture?
-    private var shadowMap: MTLTexture?
+    private var colorTarget: any MTLTexture?
+    private var depthTarget: any MTLTexture?
+    private var shadowMap: any MTLTexture?
     private var targetBytes = 0
-    private var queue: MTLCommandQueue? {
+    private var queue: any MTLCommandQueue? {
         return gpu?.commandQueue
     }
 
@@ -588,7 +588,7 @@ public final class HTML3DSession: @unchecked Sendable {
         state.withLock { $0.statRejected += 1 }
     }
 
-    private func makeBuffer(_ value: HTML3DArray?, expected: HTML3DArray.Kind) -> MTLBuffer? {
+    private func makeBuffer(_ value: HTML3DArray?, expected: HTML3DArray.Kind) -> any MTLBuffer? {
         guard let gpu = gpu, let bytes = value, bytes.kind == expected, bytes.length > 0 else {
             return nil
         }
@@ -689,7 +689,7 @@ public final class HTML3DSession: @unchecked Sendable {
             var slots = s.instanceSlots[id] ?? InstanceSlots()
             let slot = slots.next
             slots.next = (slot + 1) % slots.matrices.count
-            func fill(_ buffer: MTLBuffer?, _ source: HTML3DArray, _ length: Int) -> MTLBuffer? {
+            func fill(_ buffer: any MTLBuffer?, _ source: HTML3DArray, _ length: Int) -> any MTLBuffer? {
                 var target = buffer
                 if (target?.length ?? -1) < length {
                     let size = length + length / 2
@@ -712,7 +712,7 @@ public final class HTML3DSession: @unchecked Sendable {
                 return false
             }
             slots.matrices[slot] = matrixBuffer
-            var colorBuffer: MTLBuffer?
+            var colorBuffer: any MTLBuffer?
             if let colorSource = colorSource {
                 colorBuffer = fill(slots.colors[slot], colorSource, instanceCount * 12)
                 slots.colors[slot] = colorBuffer
@@ -850,7 +850,7 @@ public final class HTML3DSession: @unchecked Sendable {
         }
     }
 
-    private func encode(count: Int, target: MTLTexture, commandBuffer: MTLCommandBuffer, geometries: [Int: Geometry], instanceSets: [Int: InstanceSet]) -> Bool {
+    private func encode(count: Int, target: any MTLTexture, commandBuffer: any MTLCommandBuffer, geometries: [Int: Geometry], instanceSets: [Int: InstanceSet]) -> Bool {
         guard let gpu = gpu, let pipelines = gpu.pipelines else {
             return false
         }
@@ -1157,7 +1157,7 @@ public final class HTML3DSession: @unchecked Sendable {
         }
     }
 
-    private static func draw(_ encoder: MTLRenderCommandEncoder, batch: Batch, type: MTLPrimitiveType) {
+    private static func draw(_ encoder: any MTLRenderCommandEncoder, batch: Batch, type: MTLPrimitiveType) {
         if let index = batch.geometry.index {
             let size = batch.geometry.indexType == .uint16 ? 2 : 4
             encoder.drawIndexedPrimitives(type: type, indexCount: batch.count, indexType: batch.geometry.indexType, indexBuffer: index, indexBufferOffset: batch.start * size, instanceCount: batch.instanceCount)
@@ -1223,7 +1223,7 @@ public final class HTML3DSession: @unchecked Sendable {
         return colorTarget != nil && depthTarget != nil
     }
 
-    private func ensureShadowMap(gpu: HTML3DGPU, size requested: Int) -> MTLTexture? {
+    private func ensureShadowMap(gpu: HTML3DGPU, size requested: Int) -> any MTLTexture? {
         let size = max(256, min(requested > 0 ? requested : 1024, limits.maxShadowMapSize))
         if let map = shadowMap, map.width == size {
             return map

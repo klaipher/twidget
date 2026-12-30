@@ -1,4 +1,4 @@
-import CoreGraphics
+public import CoreGraphics
 import QuartzCore
 
 public struct MagicMoveSpring: Equatable, Sendable {

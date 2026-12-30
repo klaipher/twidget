@@ -1,6 +1,6 @@
 import Foundation
 import Twidget3D
-import WidgetSandbox
+public import WidgetSandbox
 
 public enum Twidget3DLibrary {
     public static let threePatterns = [

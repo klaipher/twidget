@@ -1,4 +1,5 @@
-import AppKit
+public import AppKit
+import LiteHTML
 
 public struct WidgetMenuItem: Equatable {
     public enum Kind: Equatable {

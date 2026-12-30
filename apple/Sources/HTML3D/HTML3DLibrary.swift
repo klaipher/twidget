@@ -1,5 +1,5 @@
-import Foundation
-import HTMLScript
+public import Foundation
+public import HTMLScript
 @_exported import Twidget3D
 
 extension HTML3DSession: HTMLScriptLibrary {
@@ -11,7 +11,7 @@ extension HTML3DSession: HTMLScriptLibrary {
         HTMLScript.libraryFactories["three"] = { HTML3DSession() }
     }
 
-    public func install(in context: HTMLScriptContext, limit: TimeInterval) throws {
+    public func install(in context: any HTMLScriptContext, limit: TimeInterval) throws {
         guard let library = HTML3DSession.threeSource() else {
             return
         }

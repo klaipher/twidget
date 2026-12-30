@@ -1,4 +1,4 @@
-import AppKit
+public import AppKit
 import Foundation
 import HTMLSandbox
 import Synchronization
@@ -17,16 +17,16 @@ public final class HTMLScript: @unchecked Sendable {
     private static let transitionWindow: CFTimeInterval = 0.8
     private static let transitions = ["fade", "slide-left", "slide-right", "slide-up", "slide-down", "pop", "move", "none"]
 
-    public weak var host: HTMLScriptHost?
+    public weak var host: any HTMLScriptHost?
     private struct Configuration {
-        var runtime: HTMLScriptRuntime = JSCScriptRuntime.shared
+        var runtime: any HTMLScriptRuntime = JSCScriptRuntime.shared
         var errorMarkup: @Sendable (String, Bool) -> String = { message, stopped in
             return "\n<div class=\"lc-script-error\">⚠︎ \(message)\(stopped ? " · <a href=\"chat:restart-script\">↻ Restart</a>" : "")</div>"
         }
-        var libraryFactories: [String: @Sendable () -> HTMLScriptLibrary] = [:]
+        var libraryFactories: [String: @Sendable () -> any HTMLScriptLibrary] = [:]
     }
     private static let configuration = Mutex(Configuration())
-    public static var runtime: HTMLScriptRuntime {
+    public static var runtime: any HTMLScriptRuntime {
         get { configuration.withLock { $0.runtime } }
         set { configuration.withLock { $0.runtime = newValue } }
     }
@@ -34,11 +34,11 @@ public final class HTMLScript: @unchecked Sendable {
         get { configuration.withLock { $0.errorMarkup } }
         set { configuration.withLock { $0.errorMarkup = newValue } }
     }
-    public static var libraryFactories: [String: @Sendable () -> HTMLScriptLibrary] {
+    public static var libraryFactories: [String: @Sendable () -> any HTMLScriptLibrary] {
         get { configuration.withLock { $0.libraryFactories } }
         set { configuration.withLock { $0.libraryFactories = newValue } }
     }
-    public let libraries: [String: HTMLScriptLibrary]
+    public let libraries: [String: any HTMLScriptLibrary]
 
     public static func setDisplay(_ display: CGDirectDisplayID) {
         let engine = HTMLScriptEngine.shared
@@ -67,7 +67,7 @@ public final class HTMLScript: @unchecked Sendable {
     }
     private let shared: Mutex<Shared>
 
-    private var context: HTMLScriptContext?
+    private var context: any HTMLScriptContext?
     private var started = false
     private var starting = false
     private var stopped = false
@@ -101,7 +101,7 @@ public final class HTMLScript: @unchecked Sendable {
 
     private init(source: String, libraries: [String], staticHTML: String) {
         self.source = source
-        var made: [String: HTMLScriptLibrary] = [:]
+        var made: [String: any HTMLScriptLibrary] = [:]
         var order: [String] = []
         for name in libraries where made[name] == nil {
             if let factory = HTMLScript.libraryFactories[name] {

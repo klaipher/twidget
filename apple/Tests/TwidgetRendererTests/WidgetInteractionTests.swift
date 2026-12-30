@@ -1,8 +1,9 @@
 import XCTest
 import AppKit
 import ScreenCaptureKit
-import WidgetSandbox
-@testable import TwidgetRenderer
+public import WidgetSandbox
+@testable public import TwidgetRenderer
+import LiteHTML
 
 extension LiteHTMLWidgetRenderer: ScheduledRenderer {}
 

@@ -1,6 +1,6 @@
 import Foundation
 import Synchronization
-import IOSurface
+public import IOSurface
 
 /// Sendable: what changes is behind `state`; `pressure` is set once in `init`.
 public final class WidgetSurfacePool: @unchecked Sendable {
@@ -39,7 +39,7 @@ public final class WidgetSurfacePool: @unchecked Sendable {
     public var recycled: Int { state.withLock { $0.recycled } }
 
     private let queue = DispatchQueue(label: "twidget.surface-pool", qos: .utility)
-    private var pressure: DispatchSourceMemoryPressure?
+    private var pressure: any DispatchSourceMemoryPressure?
 
     init(observesMemoryPressure: Bool = true) {
         guard observesMemoryPressure else {

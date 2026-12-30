@@ -32,7 +32,7 @@ enum WidgetTileSpares {
     private struct State {
         var bytes = 0
         var pressureEpoch = 0
-        var source: DispatchSourceMemoryPressure?
+        var source: any DispatchSourceMemoryPressure?
         var granted = 0
         var reused = 0
         var peakBytes = 0

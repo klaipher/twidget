@@ -26,10 +26,10 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
 
     /// Sendable: the Metal objects are thread-safe, the rest is behind `state`.
     private final class Shared: @unchecked Sendable {
-        let device: MTLDevice
-        let queue: MTLCommandQueue
+        let device: any MTLDevice
+        let queue: any MTLCommandQueue
         private struct State {
-            var pipelines: [MTLRenderPipelineState]?
+            var pipelines: [any MTLRenderPipelineState]?
             var compiling = false
         }
         private let state = Mutex(State())
@@ -44,7 +44,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
 
         private let compiled = DispatchGroup()
 
-        var ready: [MTLRenderPipelineState]? {
+        var ready: [any MTLRenderPipelineState]? {
             state.withLock { state in
                 if state.pipelines == nil && !state.compiling {
                     state.compiling = true
@@ -64,7 +64,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         }
 
         private func compile() {
-            var made: [MTLRenderPipelineState] = []
+            var made: [any MTLRenderPipelineState] = []
             if let library = try? device.makeLibrary(source: WidgetCanvasMetal.shaderSource, options: nil), let vertex = library.makeFunction(name: "twc_rect_vertex"), let rectFragment = library.makeFunction(name: "twc_rect_fragment"), let circleFragment = library.makeFunction(name: "twc_circle_fragment") {
                 for (fragment, blend) in [rectFragment, circleFragment].flatMap({ f in [Blend.sourceOver, .lighter, .erase].map { (f, $0) } }) {
                     let descriptor = MTLRenderPipelineDescriptor()
@@ -119,7 +119,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
     }
 
     private let shared: Shared
-    private var texture: MTLTexture?
+    private var texture: any MTLTexture?
     private var textureSurface: IOSurfaceRef?
     private var instances: [Instance] = []
     private var runs: [(pipeline: Int, start: Int, count: Int)] = []
@@ -127,9 +127,9 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
     private var area: Double = 0
     private var transform = CGAffineTransform.identity
     private var transformValid = false
-    private var buffers: [MTLBuffer] = []
+    private var buffers: [any MTLBuffer] = []
     private var bufferIndex = 0
-    private var last: MTLCommandBuffer?
+    private var last: any MTLCommandBuffer?
     private let inFlight = DispatchSemaphore(value: WidgetCanvasMetal.maxInFlight)
     /// Written by the completion handlers of the command buffers.
     private final class GPUTotals: Sendable {
@@ -159,7 +159,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         textureSurface = nil
     }
 
-    private func target(_ canvas: WidgetCanvas) -> MTLTexture? {
+    private func target(_ canvas: WidgetCanvas) -> any MTLTexture? {
         guard let storage = canvas.storage else {
             return nil
         }
@@ -429,7 +429,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         append(pipeline: 3 + blend.rawValue)
     }
 
-    private func buffer(bytes: Int) -> MTLBuffer? {
+    private func buffer(bytes: Int) -> any MTLBuffer? {
         if buffers.count < WidgetCanvasMetal.maxInFlight + 1 {
             let made = shared.device.makeBuffer(length: max(bytes, 64 * 1024), options: .storageModeShared)
             if let made = made {
@@ -447,7 +447,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         return buffers[bufferIndex]
     }
 
-    private func encodeChunk(_ canvas: WidgetCanvas, into commands: MTLCommandBuffer) {
+    private func encodeChunk(_ canvas: WidgetCanvas, into commands: any MTLCommandBuffer) {
         guard !instances.isEmpty, let pipelines = shared.ready, pipelines.count == 6, let texture = target(canvas) else {
             return
         }
@@ -478,7 +478,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         area = 0
     }
 
-    private func makeCommands() -> MTLCommandBuffer? {
+    private func makeCommands() -> any MTLCommandBuffer? {
         if inFlight.wait(timeout: .now() + 2) == .timedOut {
             return nil
         }

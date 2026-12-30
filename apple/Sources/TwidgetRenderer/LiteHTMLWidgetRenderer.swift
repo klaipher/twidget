@@ -1,15 +1,15 @@
-import AppKit
+public import AppKit
 import IOSurface
 import Synchronization
 import CoreVideo
 import LiteHTML
-import WidgetSandboxProtocol
-import struct WidgetSandbox.GestureArbiter
-import enum WidgetSandbox.GesturePolicy
-import struct WidgetSandbox.WidgetGestureClaim
-import enum WidgetSandbox.WidgetResizeAnchor
-import protocol WidgetSandbox.TaskRenderer
-import enum WidgetSandbox.WidgetPaintLimit
+public import WidgetSandboxProtocol
+public import struct WidgetSandbox.GestureArbiter
+public import enum WidgetSandbox.GesturePolicy
+public import struct WidgetSandbox.WidgetGestureClaim
+public import enum WidgetSandbox.WidgetResizeAnchor
+public import protocol WidgetSandbox.TaskRenderer
+public import enum WidgetSandbox.WidgetPaintLimit
 
 public final class LiteHTMLWidgetRenderer: TaskRenderer {
     public let view: NSView
@@ -4008,7 +4008,7 @@ nonisolated class WidgetDocumentView: NSView {
             view.recordDraw(spent)
         }
 
-        func action(for layer: CALayer, forKey event: String) -> CAAction? {
+        func action(for layer: CALayer, forKey event: String) -> any CAAction? {
             return NSNull()
         }
     }
@@ -4025,7 +4025,7 @@ nonisolated class WidgetDocumentView: NSView {
             layer.delegate = drawer
         }
 
-        func action(for layer: CALayer, forKey event: String) -> CAAction? {
+        func action(for layer: CALayer, forKey event: String) -> any CAAction? {
             return NSNull()
         }
     }
@@ -5299,9 +5299,9 @@ nonisolated class WidgetDocumentView: NSView {
         }
     }
 
-    private var screenObserver: NSObjectProtocol?
-    private var occlusionObserver: NSObjectProtocol?
-    private var keyObservers: [NSObjectProtocol] = []
+    private var screenObserver: any NSObjectProtocol?
+    private var occlusionObserver: any NSObjectProtocol?
+    private var keyObservers: [any NSObjectProtocol] = []
     struct WindowState {
         var inWindow = false
         var hidden = false
@@ -5759,6 +5759,7 @@ public struct ScriptFramePacer {
 ///
 /// CVDisplayLink is deprecated and stays: a CADisplayLink comes only from a view, window or screen on the main thread and
 /// ticks a run loop, while this clock is driven on the caller's executor and knows only a display id.
+@diagnose(DeprecatedDeclaration, as: ignored, reason: "CVDisplayLink ticks a display id on the caller's executor")
 final class WidgetFrameClock: @unchecked Sendable {
     private var link: CVDisplayLink?
     private let tick: () -> Void

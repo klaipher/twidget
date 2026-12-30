@@ -51,7 +51,7 @@ final class WidgetCanvas {
     private(set) var version = 0
     private var context: CGContext?
     private(set) var storage: WidgetCanvasSurface?
-    var backend: WidgetCanvasBackend?
+    var backend: any WidgetCanvasBackend?
     var onDraw: (() -> Void)?
     private var colors: [String: (CGColor, SIMD4<Float>)] = [:]
     private var state = State()
