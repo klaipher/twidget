@@ -198,7 +198,7 @@ enum WidgetThemeStyle {
     }
 
     private static func fontToken(_ value: Any?) -> String? {
-        guard let value = value as? String, let match = font.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)), let range = Range(match.range(at: 3), in: value) else {
+        guard let value = value as? String, let match = font?.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)), let range = Range(match.range(at: 3), in: value) else {
             return nil
         }
         return value[range].split(separator: ",", omittingEmptySubsequences: false).allSatisfy { generic.contains($0.trimmingCharacters(in: .whitespaces)) } ? value : nil
