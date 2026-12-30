@@ -15,7 +15,7 @@ final class CrowdedScriptedTests: XCTestCase {
             renderer = LiteHTMLWidgetRenderer(theme: "light", width: 400)
             renderer.view.frame = NSRect(x: 0, y: 0, width: 400, height: 400)
             window.contentView?.addSubview(renderer.view)
-            renderer.schedule = { [unowned self] in self.scheduled.append($0) }
+            renderer.schedule = { [weak self] in self?.scheduled.append($0) }
             renderer.load()
         }
 

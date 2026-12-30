@@ -25,7 +25,7 @@ final class ScrollCompositorHandoffTests: XCTestCase {
                 view.captureWindowState()
                 XCTAssertEqual(view.windowState.colorSpace, NSColorSpace.sRGB.cgColorSpace)
             }
-            renderer.schedule = { [unowned self] in self.scheduled.append($0) }
+            renderer.schedule = { [weak self] in self?.scheduled.append($0) }
             renderer.load()
         }
 

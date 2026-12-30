@@ -492,7 +492,7 @@ final class ConformanceRunnerTests: XCTestCase {
     }
 
     private func perform(_ actions: [[String: Any]], session: Session) -> [Int] {
-        let idle: (TimeInterval) -> Void = { [unowned self] seconds in self.pump(seconds) }
+        let idle: (TimeInterval) -> Void = { [weak self] seconds in self?.pump(seconds) }
         let host = session.host
         var skipped: [Int] = []
         for (index, action) in actions.enumerated() {
@@ -887,7 +887,7 @@ final class ConformanceRunnerTests: XCTestCase {
         if isSdk {
             var probe: [[String: Any]] = []
             if explore && actions.isEmpty && host.diagnostics.dead == nil {
-                let idle: (TimeInterval) -> Void = { [unowned self] seconds in self.pump(seconds) }
+                let idle: (TimeInterval) -> Void = { [weak self] seconds in self?.pump(seconds) }
                 for target in orderedTargets(live.probe.published) {
                     if host.diagnostics.dead != nil {
                         probe.append(["target": target.name, "skipped": "widget dead"])

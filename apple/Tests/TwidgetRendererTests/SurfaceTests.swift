@@ -16,13 +16,13 @@ final class SurfaceTests: XCTestCase {
         var layouts: [(token: String, size: CGSize, active: Bool)] = []
 
         func attach(_ renderer: LiteHTMLWidgetRenderer) {
-            renderer.surfaceLayout = { [unowned self] token, size, _, active in
-                self.layouts.append((token, size, active))
+            renderer.surfaceLayout = { [weak self] token, size, _, active in
+                self?.layouts.append((token, size, active))
             }
-            renderer.surfaceLayer = { [unowned self] token in
-                self.requested.append(token)
+            renderer.surfaceLayer = { [weak self] token in
+                self?.requested.append(token)
                 let layer = CALayer()
-                self.layers[token] = layer
+                self?.layers[token] = layer
                 return layer
             }
         }

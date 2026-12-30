@@ -441,7 +441,12 @@ final class ScrollLayerTests: XCTestCase {
         XCTAssertEqual(renderer.scrolling.geometries[5]?.viewport.minY, 0)
         func tileRed() -> Int? {
             guard let tile = layer.content.sublayers?.first(where: { $0.frame.contains(CGPoint(x: 100, y: 250)) }), let image = tile.contents else { return nil }
-            return cfCast(image, to: CGImage.self).flatMap { try? red($0, 250 - Int(saturating: tile.frame.minY), scale: Int(saturating: tile.contentsScale)) }
+            guard let picture = cfCast(image, to: CGImage.self) else { return nil }
+            do {
+                return try red(picture, 250 - Int(saturating: tile.frame.minY), scale: Int(saturating: tile.contentsScale))
+            } catch {
+                return nil
+            }
         }
         pump(1, until: { tileRed() == 255 })
         XCTAssertEqual(tileRed(), 255)

@@ -2,7 +2,7 @@ import XCTest
 @testable import TwidgetRenderer
 
 final class MagicMoveTests: XCTestCase {
-    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     private static func card(_ size: CGSize, scale: CGFloat, color: CGColor, radius: CGFloat, mark: CGColor? = nil) throws -> CGImage {
         let pw = Int(saturating: size.width * scale), ph = Int(saturating: size.height * scale)

@@ -1,3 +1,4 @@
+import QuartzCore
 import XCTest
 import CoreGraphics
 @testable import TwidgetRenderer
@@ -191,9 +192,9 @@ final class WidgetJSONWriterTests: XCTestCase {
 
     private func measure(_ label: String, iterations: Int, _ body: () -> Void) -> Double {
         for _ in 0..<min(iterations / 10, 1000) { body() }
-        let start = CFAbsoluteTimeGetCurrent()
+        let start = CACurrentMediaTime()
         for _ in 0..<iterations { body() }
-        let micros = (CFAbsoluteTimeGetCurrent() - start) * 1e6 / Double(iterations)
+        let micros = (CACurrentMediaTime() - start) * 1e6 / Double(iterations)
         print(String(format: "BENCH %@ %.3f us", label, micros))
         return micros
     }

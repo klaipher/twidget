@@ -337,7 +337,7 @@ final class WidgetFormInputTests: XCTestCase {
         renderer.handleMouseUp(CGPoint(x: 600, y: 200), event: event)
         XCTAssertEqual(renderer.dom.node(10)?.formValue, "90")
         XCTAssertEqual(events().filter { $0["type"] as? String == "change" }.count, 1)
-        XCTAssertEqual(events().filter { $0["type"] as? String == "input" }.last?["value"] as? String, "90")
+        XCTAssertEqual(events().last(where: { $0["type"] as? String == "input" })?["value"] as? String, "90")
         renderer.handleMouseDragged(CGPoint(x: -100, y: 200), event: event)
         XCTAssertEqual(renderer.dom.node(10)?.formValue, "90")
     }
