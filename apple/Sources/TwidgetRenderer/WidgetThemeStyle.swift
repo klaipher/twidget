@@ -283,12 +283,13 @@ enum WidgetThemeStyle {
         return matches(opacityValue, text) ? text : nil
     }
 
-    private static func regex(_ pattern: String) -> NSRegularExpression {
-        return try! NSRegularExpression(pattern: "^(?:" + pattern + ")\\z")
+    /// nil matches nothing, so the value is refused.
+    private static func regex(_ pattern: String) -> NSRegularExpression? {
+        return try? NSRegularExpression(pattern: "^(?:" + pattern + ")\\z")
     }
 
-    private static func matches(_ regex: NSRegularExpression, _ value: String) -> Bool {
-        return regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+    private static func matches(_ regex: NSRegularExpression?, _ value: String) -> Bool {
+        return regex?.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
     }
 
     private static func unwrappingWhere(_ sheet: String) -> String {

@@ -19,12 +19,13 @@ public import JavaScriptCore
     private var defaultLimit: TimeInterval = 0
     fileprivate var terminated = false
 
-    public var machine: JSVirtualMachine {
+    public var machine: JSVirtualMachine? {
         if let machine = machineStorage {
             return machine
         }
-        let machine = JSVirtualMachine()!
-        let probe = JSContext(virtualMachine: machine)!
+        guard let machine = JSVirtualMachine(), let probe = JSContext(virtualMachine: machine) else {
+            return nil
+        }
         if let symbol = unsafe dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit") {
             unsafe setLimit = unsafe unsafeBitCast(symbol, to: SetExecutionTimeLimit.self)
             unsafe group = unsafe JSContextGetGroup(probe.jsGlobalContextRef)
@@ -44,7 +45,10 @@ public import JavaScriptCore
             defaultLimit = callLimit
             unsafe setLimit?(group, callLimit, JSCScriptRuntime.shouldTerminate, nil)
         }
-        return JSCScriptContext(runtime: self, name: name)
+        guard let context = JSCScriptContext(runtime: self, name: name) else {
+            return UnavailableScriptContext()
+        }
+        return context
     }
 
     fileprivate func run<T>(limit: TimeInterval?, _ body: () -> T) -> T {
@@ -60,15 +64,35 @@ public import JavaScriptCore
     }
 }
 
+/// What a script gets when JavaScriptCore gives no machine or context: every call says so.
+private final class UnavailableScriptContext: HTMLScriptContext {
+    private let failure = HTMLScriptError(.exception, "JavaScript is not available")
+
+    func boot(prelude: String, native names: [String], call: @escaping HTMLScriptNativeCall, arguments: [HTMLScriptValue]) throws {
+        throw failure
+    }
+
+    func evaluate(_ source: String, name: String, timeLimit: TimeInterval?) throws {
+        throw failure
+    }
+
+    func invoke(_ hook: String, _ arguments: [HTMLScriptValue]) throws -> HTMLScriptValue {
+        throw failure
+    }
+}
+
 public final class JSCScriptContext: HTMLScriptContext {
     public let context: JSContext
     private let runtime: JSCScriptRuntime
     private var hooks: JSValue?
     private var exception: JSValue?
 
-    init(runtime: JSCScriptRuntime, name: String) {
+    init?(runtime: JSCScriptRuntime, name: String) {
+        guard let machine = runtime.machine, let context = JSContext(virtualMachine: machine) else {
+            return nil
+        }
         self.runtime = runtime
-        context = JSContext(virtualMachine: runtime.machine)!
+        self.context = context
         context.name = name
         context.exceptionHandler = { [weak self] _, exception in
             self?.exception = exception
@@ -76,7 +100,9 @@ public final class JSCScriptContext: HTMLScriptContext {
     }
 
     public func boot(prelude: String, native names: [String], call: @escaping HTMLScriptNativeCall, arguments: [HTMLScriptValue]) throws {
-        let native = JSValue(newObjectIn: context)!
+        guard let native = JSValue(newObjectIn: context) else {
+            throw HTMLScriptError(.exception, "JavaScript is not available")
+        }
         for name in names {
             let function: @convention(block) () -> Void = {
                 let args = (JSContext.currentArguments() as? [JSValue] ?? []).map(JSCScriptContext.value)

@@ -168,13 +168,12 @@ struct CSSTiming: Sendable {
         guard points.count >= 2 else {
             return points.first.map { value in CSSTiming { _ in value.output } }
         }
-        if points[0].input == nil {
-            points[0].input = 0
-        }
+        let first = points[0].input ?? 0
+        points[0].input = first
         if points[points.count - 1].input == nil {
             points[points.count - 1].input = max(1, points.compactMap { $0.input }.max() ?? 1)
         }
-        var largest = points[0].input!
+        var largest = first
         for index in points.indices {
             if let input = points[index].input {
                 largest = max(largest, input)
@@ -189,7 +188,9 @@ struct CSSTiming: Sendable {
                 while points[end].input == nil {
                     end += 1
                 }
-                let from = points[start].input!, to = points[end].input!
+                guard let from = points[start].input, let to = points[end].input else {
+                    return nil
+                }
                 for k in (start + 1)..<end {
                     points[k].input = from + (to - from) * Double(k - start) / Double(end - start)
                 }
@@ -197,7 +198,12 @@ struct CSSTiming: Sendable {
             }
             index += 1
         }
-        let resolved = points.map { (input: $0.input!, output: $0.output) }
+        let resolved = points.compactMap { point -> (input: Double, output: Double)? in
+            guard let input = point.input else {
+                return nil
+            }
+            return (input, point.output)
+        }
         return CSSTiming(breakpoints: resolved.map(\.input)) { x in
             if x <= resolved[0].input {
                 let a = resolved[0], b = resolved[1]
@@ -573,10 +579,12 @@ enum CSSInterpolate {
         return out
     }
 
-    private static let translationList = try! NSRegularExpression(pattern: "^\\s*(translate[xy]?\\([^()]*\\)\\s*)+$", options: [.caseInsensitive])
+    private static let translationList: NSRegularExpression? = {
+        return try? NSRegularExpression(pattern: "^\\s*(translate[xy]?\\([^()]*\\)\\s*)+$", options: [.caseInsensitive])
+    }()
 
     private static func translations(_ a: String, _ b: String, _ t: Double, quantized: Bool) -> String? {
-        for text in [a, b] where translationList.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil {
+        for text in [a, b] where translationList?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil {
             return nil
         }
         func scaled(_ text: String, _ factor: Double) -> String {
@@ -1080,12 +1088,14 @@ final class WidgetAnimator {
                 return nil
             }
             let base = bases[id] ?? [:]
-            let start = list.values.map(\.start).min()!
-            let begin = list.values.map { $0.start + $0.spec.delay }.min()!
-            let end = list.values.map { $0.start + $0.spec.delay + $0.spec.duration }.max()!
+            guard let start = list.values.map(\.start).min(),
+                  let begin = list.values.map({ $0.start + $0.spec.delay }).min(),
+                  let end = list.values.map({ $0.start + $0.spec.delay + $0.spec.duration }).max() else {
+                return nil
+            }
             var spec = CSSAnimationSpec()
-            spec.name = "transition|" + list.keys.sorted().map { property in
-                let transition = list[property]!
+            spec.name = "transition|" + list.sorted(by: { $0.key < $1.key }).map { item in
+                let (property, transition) = (item.key, item.value)
                 return "\(property)|\(transition.from)|\(transition.to)|\(transition.start)|\(transition.spec.duration)|\(transition.spec.delay)|\(transition.spec.timingText)"
             }.joined(separator: "|") + "|\(base["transform"] ?? "")|\(base["opacity"] ?? "")"
             spec.duration = end - begin

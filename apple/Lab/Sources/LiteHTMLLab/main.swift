@@ -23,6 +23,19 @@ var incrementalDefault = false
 var skipRaster = false
 var reusedFrames = 0
 
+/// A lab run without this piece measures nothing: it says what is missing and ends.
+func need<T>(_ value: T?, _ what: String) -> T {
+    guard let value = value else {
+        print("missing: \(what)")
+        exit(1)
+    }
+    return value
+}
+
+enum Spaces {
+    static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+}
+
 struct Message: Codable {
     let name: String
     let body: String
@@ -36,7 +49,7 @@ struct Trace: Codable {
 func threadCPU() -> UInt64 {
     var ts = timespec()
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
-    return UInt64(ts.tv_sec) * 1_000_000_000 + UInt64(ts.tv_nsec)
+    return UInt64(clamping: ts.tv_sec) * 1_000_000_000 + UInt64(clamping: ts.tv_nsec)
 }
 
 func wallNanos() -> UInt64 {
@@ -139,7 +152,7 @@ final class Recorder: HTMLScriptHost {
 }
 
 func record(seconds: Double, filter: String?) {
-    try? FileManager.default.createDirectory(at: tracesDir, withIntermediateDirectories: true)
+    attempt("create a folder") { try FileManager.default.createDirectory(at: tracesDir, withIntermediateDirectories: true) }
     let messages = loadMessages()
     var statics: [Message] = []
     for message in messages {
@@ -158,11 +171,11 @@ func record(seconds: Double, filter: String?) {
         script.host = nil
         let trace = Trace(name: message.name, frames: recorder.frames)
         let safe = message.name.replacingOccurrences(of: "#", with: "_")
-        try? JSONEncoder().encode(trace).write(to: tracesDir.appendingPathComponent("\(safe).json"))
+        attempt("write a file") { try JSONEncoder().encode(trace).write(to: tracesDir.appendingPathComponent("\(safe).json")) }
         print(String(format: "%-26@ %4d frames  %6.1f KB/frame%@", message.name as NSString, recorder.frames.count, Double(recorder.frames.map { $0.utf8.count }.reduce(0, +)) / Double(max(1, recorder.frames.count)) / 1024, script.errorText.map { "  ERROR \($0)" } ?? ""))
     }
     if filter == nil {
-        try? JSONEncoder().encode(statics).write(to: tracesDir.appendingPathComponent("static.json"))
+        attempt("write a file") { try JSONEncoder().encode(statics).write(to: tracesDir.appendingPathComponent("static.json")) }
         print("\(statics.count) static messages")
     }
 }
@@ -178,7 +191,10 @@ final class Tile {
         self.rect = rect
         self.contents = surface
     }
-    var image: CGImage { contents as! CGImage }
+    var image: CGImage {
+        let object = contents as AnyObject
+        return need(CFGetTypeID(object) == CGImage.typeID ? unsafeDowncast(object, to: CGImage.self) : nil, "the picture of a tile")
+    }
 }
 
 final class GPUTarget {
@@ -197,7 +213,7 @@ final class GPUTarget {
 }
 
 final class GPUPipeline {
-    let renderer = LHGPURenderer(device: nil)!
+    let renderer = need(LHGPURenderer(device: nil), "Metal")
     var widthHint: CGFloat = 0
     var previousDocument: LHDocument?
     var previous: (size: CGSize, list: LHDisplayList, tiles: [Tile])?
@@ -211,7 +227,7 @@ final class GPUPipeline {
         var pool = (pools[index] ?? []).filter { $0.texture.width == width && $0.texture.height == height }
         let checkInUse = !args.contains("--no-inuse")
         if let free = pool.first(where: { $0 !== avoid && (!checkInUse || !$0.surface.isInUse) }) { pools[index] = pool; return free }
-        guard let t = GPUTarget(device: renderer.device, width: width, height: height, space: renderSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!) else { return nil }
+        guard let t = GPUTarget(device: renderer.device, width: width, height: height, space: renderSpace ?? Spaces.sRGB) else { return nil }
         pool.append(t); if pool.count > 3 { pool.removeFirst() }; pools[index] = pool
         return t
     }
@@ -278,7 +294,7 @@ final class GPUPipeline {
     }
 }
 
-let placeholderImage: CGImage = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!.makeImage()!
+let placeholderImage: CGImage = need(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: Spaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)?.makeImage(), "a picture")
 
 final class Rendering {
     let size: CGSize
@@ -386,7 +402,7 @@ final class Bitmap {
     init(size: CGSize) {
         width = Int((size.width * scale).rounded())
         height = Int((size.height * scale).rounded())
-        context = CGContext(data: nil, width: max(width, 1), height: max(height, 1), bitsPerComponent: 8, bytesPerRow: max(width, 1) * 4, space: renderSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        context = need(CGContext(data: nil, width: max(width, 1), height: max(height, 1), bitsPerComponent: 8, bytesPerRow: max(width, 1) * 4, space: renderSpace ?? Spaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), "a drawing context")
         context.clear(CGRect(x: 0, y: 0, width: width, height: height))
     }
     func draw(_ image: CGImage, rect: CGRect, totalHeight: CGFloat) {
@@ -399,14 +415,14 @@ final class Bitmap {
     func hash() -> UInt64 {
         var h: UInt64 = 0xcbf29ce484222325
         for byte in bytes {
-            h = (h ^ UInt64(byte)) &* 0x100000001b3
+            h = (h ^ UInt64(truncatingIfNeeded: byte)) &* 0x100000001b3
         }
-        return h &+ UInt64(width) << 48 &+ UInt64(height) << 32
+        return h &+ UInt64(clamping: width) << 48 &+ UInt64(clamping: height) << 32
     }
     func save(_ url: URL) {
         guard let image = context.makeImage() else { return }
         let rep = NSBitmapImageRep(cgImage: image)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: url) }
     }
 }
 
@@ -468,8 +484,8 @@ struct TraceResult: Codable {
 
 func bench(label: String, filter: String?, verify: Bool, maxFrames: Int, savePNG: Bool) {
     LHImages.registerDemoImages()
-    try? FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
-    try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    attempt("create a folder") { try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true) }
+    attempt("create a folder") { try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true) }
     var results: [TraceResult] = []
     var totalCPU = 0.0, totalFrames = 0, totalMismatch = 0
     var stageTotals = FrameCost()
@@ -792,7 +808,8 @@ case "sanitize":
 case "live":
     LHImages.registerDemoImages()
     let seconds = Double(option("--seconds") ?? "20") ?? 20
-    let scripted = loadMessages().filter { $0.body.range(of: "<script", options: .caseInsensitive) != nil && (option("--only") == nil || $0.name.contains(option("--only")!)) }
+    let only = option("--only")
+    let scripted = loadMessages().filter { message in message.body.range(of: "<script", options: .caseInsensitive) != nil && (only.map { message.name.contains($0) } ?? true) }
     final class LiveBubble: HTMLScriptHost {
         let pipeline = Pipeline()
         var pending: String?
@@ -867,7 +884,7 @@ case "threetest":
     function render() { return '<p>frames ' + frames + '</p>'; }
     </script>
     """
-    let script = HTMLScript.make(html: option("--html").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? html)!
+    let script = need(HTMLScript.make(html: option("--html").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? html), "a script in the page")
     guard let scene = script.scene3D, let layer = scene.makeLayer() else { print("no 3D session"); exit(1) }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
     window.ignoresMouseEvents = true
@@ -909,7 +926,7 @@ case "scripttest":
     ]
     for (name, html, visible) in cases {
         let probe = Probe()
-        let script = HTMLScript.make(html: html)!
+        let script = need(HTMLScript.make(html: html), "a script in \(name)")
         script.host = probe
         script.setVisible(visible)
         _ = script.currentHTML
@@ -925,7 +942,7 @@ case "gpu":
     if option("--space") != "display" { renderSpace = nil }
     guard let renderer = LHGPURenderer(device: nil) else { print("no Metal"); exit(1) }
     let verify = args.contains("--verify")
-    let space = renderSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    let space = renderSpace ?? Spaces.sRGB
     final class TileTarget {
         let surface: IOSurface
         let texture: any MTLTexture
@@ -971,13 +988,13 @@ case "gpu":
                 var rects: [CGRect] = []
                 var y: CGFloat = 0
                 while y < size.height { rects.append(CGRect(x: 0, y: y, width: size.width, height: min(tileHeight, size.height - y))); y += tileHeight }
-                let changed: [CGRect]? = (previousList != nil && previousSize == size) ? list.changedRects(since: previousList!).map { $0.rectValue } : nil
+                let changed: [CGRect]? = previousSize == size ? previousList.map { previous in list.changedRects(since: previous).map { $0.rectValue } } : nil
                 defer { previousList = list; previousSize = size }
                 stats.frames += 1
                 if !list.gpuSupported { stats.unsupported += 1; current.removeAll(); return }
                 var dirty: [(Int, CGRect)] = []
                 for (i, r) in rects.enumerated() {
-                    if current[i] == nil || verify || changed == nil || changed!.contains(where: { $0.intersects(r) }) { dirty.append((i, r)) }
+                    if current[i] == nil || verify || (changed?.contains(where: { $0.intersects(r) }) ?? true) { dirty.append((i, r)) }
                 }
                 if current.count > rects.count { current = current.filter { $0.key < rects.count } }
                 var targets: [TileTarget] = []
@@ -1003,7 +1020,7 @@ case "gpu":
                         guard let t = current[i], let oracle = document.copyImage(maxWidth: maxWidth, rect: r, scale: scale) else { continue }
                         let w = t.texture.width, h = t.texture.height
                         var want = [UInt8](repeating: 0, count: w * h * 4)
-                        let ctx = CGContext(data: &want, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+                        let ctx = need(CGContext(data: &want, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), "a drawing context")
                         ctx.setBlendMode(.copy)
                         ctx.draw(oracle, in: CGRect(x: 0, y: 0, width: w, height: h))
                         t.surface.lock(options: .readOnly, seed: nil)
@@ -1045,11 +1062,11 @@ case "gpu":
                             check.worstName = "\(trace.name) frame \(frameIndex) tile \(i)"
                             if args.contains("--png") {
                                 let safe = trace.name.replacingOccurrences(of: "#", with: "_")
-                                let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
-                                try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-want.png"))
+                                let rep = NSBitmapImageRep(cgImage: need(ctx.makeImage(), "a picture"))
+                                attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-want.png")) }
                                 t.surface.lock(options: .readOnly, seed: nil)
-                                let gctx = CGContext(data: t.surface.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: t.surface.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-                                try? NSBitmapImageRep(cgImage: gctx.makeImage()!).representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-got.png"))
+                                let gctx = need(CGContext(data: t.surface.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: t.surface.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), "a drawing context")
+                                attempt("write a file") { try NSBitmapImageRep(cgImage: need(gctx.makeImage(), "a picture")).representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-got.png")) }
                                 t.surface.unlock(options: .readOnly, seed: nil)
                             }
                         }

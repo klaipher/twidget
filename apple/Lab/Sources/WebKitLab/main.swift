@@ -54,17 +54,17 @@ let labStart = Date().timeIntervalSince1970
 func webKitProcesses() -> [(pid_t, String)] {
     let me = getpid()
     var pids = [pid_t](repeating: 0, count: 8192)
-    let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+    let n = proc_listallpids(&pids, Int32(clamping: pids.count * MemoryLayout<pid_t>.size))
     var out: [(pid_t, String)] = []
     for pid in pids.prefix(Int(n)) where pid > 0 {
         var path = [CChar](repeating: 0, count: 4096)
-        if proc_pidpath(pid, &path, UInt32(path.count)) <= 0 { continue }
+        if proc_pidpath(pid, &path, UInt32(clamping: path.count)) <= 0 { continue }
         let s = String(cString: path)
         if !s.contains("com.apple.WebKit.") { continue }
         var mine = responsible?(pid) == me
         if !mine {
             var info = proc_bsdinfo()
-            if proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 {
+            if proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(clamping: MemoryLayout<proc_bsdinfo>.size)) > 0 {
                 mine = Double(info.pbi_start_tvsec) >= labStart - 1
             }
         }
@@ -125,7 +125,7 @@ final class Runner: NSObject, WKNavigationDelegate {
         window.orderFrontRegardless()
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
         loaded?()
         loaded = nil
     }
@@ -195,16 +195,20 @@ final class Runner: NSObject, WKNavigationDelegate {
             let app = list.map { $0.appMs }.reduce(0, +), web = list.map { $0.webContentMs }.reduce(0, +), gpu = list.map { $0.gpuMs }.reduce(0, +)
             print(String(format: "TOTAL %@: %d frames, app %.2f + WebContent %.2f + GPU %.2f = %.2f ms CPU per frame", mode, frames, app / Double(frames), web / Double(frames), gpu / Double(frames), (app + web + gpu) / Double(frames)))
         }
-        try? FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(results).write(to: resultsDir.appendingPathComponent("webkit.json"))
+        attempt("create a folder") { try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true) }
+        attempt("write a file") { try JSONEncoder().encode(results).write(to: resultsDir.appendingPathComponent("webkit.json")) }
         exit(0)
     }
 }
 
 func jsString(_ s: String) -> String {
-    let data = try! JSONSerialization.data(withJSONObject: [s])
-    let json = String(data: data, encoding: .utf8)!
-    return String(json.dropFirst().dropLast())
+    do {
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: [s]), as: UTF8.self)
+        return String(json.dropFirst().dropLast())
+    } catch {
+        print("no JSON for a string: \(error)")
+        exit(1)
+    }
 }
 
 let files = ((try? FileManager.default.contentsOfDirectory(atPath: tracesDir.path)) ?? []).filter { $0.hasSuffix(".json") && $0 != "static.json" }.sorted()

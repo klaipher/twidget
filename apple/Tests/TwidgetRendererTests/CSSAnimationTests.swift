@@ -23,11 +23,11 @@ final class CSSAnimationTests: XCTestCase {
         XCTAssertEqual(CSSInterpolate.mix("block", "none", 0.6), "none")
     }
 
-    func testTimingFunctions() {
+    func testTimingFunctions() throws {
         XCTAssertEqual(CSSTiming.ease.function(0.5), 0.8024, accuracy: 0.001)
-        XCTAssertEqual(CSSTiming.parse("linear")!.function(0.3), 0.3, accuracy: 1e-9)
-        XCTAssertEqual(CSSTiming.parse("steps(4)")!.function(0.3), 0.25, accuracy: 1e-9)
-        XCTAssertEqual(CSSTiming.parse("cubic-bezier(0, 0, 1, 1)")!.function(0.4), 0.4, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(CSSTiming.parse("linear")).function(0.3), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTiming.parse("steps(4)")).function(0.3), 0.25, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTiming.parse("cubic-bezier(0, 0, 1, 1)")).function(0.4), 0.4, accuracy: 0.001)
     }
 
     func testParsesKeyframes() {
@@ -81,16 +81,16 @@ final class CSSAnimationTests: XCTestCase {
 }
 
 final class CSSTransformTests: XCTestCase {
-    func testParsesTransformFunctions() {
+    func testParsesTransformFunctions() throws {
         let box = CGSize(width: 40, height: 20)
         XCTAssertEqual(CSSTransform.parse("none", box: box), .identity)
         XCTAssertEqual(CSSTransform.parse("translateX(10px)", box: box), CGAffineTransform(translationX: 10, y: 0))
         XCTAssertEqual(CSSTransform.parse("translate(50%, -50%)", box: box), CGAffineTransform(translationX: 20, y: -10))
         XCTAssertEqual(CSSTransform.parse("scale(2)", box: box), CGAffineTransform(scaleX: 2, y: 2))
-        let rotated = CSSTransform.parse("rotate(90deg)", box: box)!
+        let rotated = try XCTUnwrap(CSSTransform.parse("rotate(90deg)", box: box))
         XCTAssertEqual(rotated.b, 1, accuracy: 1e-9)
-        XCTAssertEqual(CSSTransform.parse("rotate(0.25turn)", box: box)!.b, 1, accuracy: 1e-9)
-        let combined = CSSTransform.parse("translateX(10px) scale(2)", box: box)!
+        XCTAssertEqual(try XCTUnwrap(CSSTransform.parse("rotate(0.25turn)", box: box)).b, 1, accuracy: 1e-9)
+        let combined = try XCTUnwrap(CSSTransform.parse("translateX(10px) scale(2)", box: box))
         XCTAssertEqual(CGPoint(x: 1, y: 0).applying(combined).x, 12, accuracy: 1e-9)
         XCTAssertNil(CSSTransform.parse("rotateX(30deg)", box: box))
         XCTAssertNil(CSSTransform.parse("translate(calc(1px + 2px))", box: box))
@@ -108,16 +108,16 @@ final class CSSTransformTests: XCTestCase {
 }
 
 final class CSSLinearEasingTests: XCTestCase {
-    func testLinearFunctionPoints() {
-        let curve = CSSTiming.parse("linear(0, 0.25, 1)")!
+    func testLinearFunctionPoints() throws {
+        let curve = try XCTUnwrap(CSSTiming.parse("linear(0, 0.25, 1)"))
         XCTAssertEqual(curve.function(0.5), 0.25, accuracy: 1e-9)
         XCTAssertEqual(curve.function(0.75), 0.625, accuracy: 1e-9)
-        let positioned = CSSTiming.parse("linear(0, 0.9 25%, 1)")!
+        let positioned = try XCTUnwrap(CSSTiming.parse("linear(0, 0.9 25%, 1)"))
         XCTAssertEqual(positioned.function(0.25), 0.9, accuracy: 1e-9)
         XCTAssertEqual(positioned.function(0.625), 0.95, accuracy: 1e-9)
-        let overshoot = CSSTiming.parse("linear(0, 1.1 80%, 1)")!
+        let overshoot = try XCTUnwrap(CSSTiming.parse("linear(0, 1.1 80%, 1)"))
         XCTAssertEqual(overshoot.function(0.8), 1.1, accuracy: 1e-9)
-        XCTAssertEqual(CSSTiming.parse("linear(0,0.030,0.120,1.000)")!.function(1), 1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTiming.parse("linear(0,0.030,0.120,1.000)")).function(1), 1, accuracy: 1e-9)
         XCTAssertNil(CSSTiming.parse("linear(0, x, 1)"))
     }
 }
@@ -157,11 +157,11 @@ final class TransformPrimitiveTests: XCTestCase {
         XCTAssertEqual(CSSInterpolate.mix("scale(1)", "rotate(10deg)", 0.25), "scale(1)")
     }
 
-    func testTimesEvaluateCalc() {
-        XCTAssertEqual(CSSTime.parse("calc(2 * 30ms)")!, 0.06, accuracy: 1e-9)
-        XCTAssertEqual(CSSTime.parse("calc(30ms * 2 + 0.1s)")!, 0.16, accuracy: 1e-9)
-        XCTAssertEqual(CSSTime.parse("calc((1s - 200ms) / 4)")!, 0.2, accuracy: 1e-9)
-        XCTAssertEqual(CSSTime.parse("calc(0 * 30ms)")!, 0, accuracy: 1e-9)
+    func testTimesEvaluateCalc() throws {
+        XCTAssertEqual(try XCTUnwrap(CSSTime.parse("calc(2 * 30ms)")), 0.06, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTime.parse("calc(30ms * 2 + 0.1s)")), 0.16, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTime.parse("calc((1s - 200ms) / 4)")), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(CSSTime.parse("calc(0 * 30ms)")), 0, accuracy: 1e-9)
         XCTAssertNil(CSSTime.parse("calc(2 * 3)"))
         XCTAssertNil(CSSTime.parse("calc(1s * 2s)"))
         XCTAssertNil(CSSTime.parse("calc(1s / 0)"))

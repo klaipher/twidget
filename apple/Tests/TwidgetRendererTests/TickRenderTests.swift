@@ -10,12 +10,12 @@ final class TickRenderTests: XCTestCase {
         }
     }
 
-    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) {
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) throws {
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
     }
 
-    func testOpsWaitForTheTickExceptRightAfterUserInput() {
+    func testOpsWaitForTheTickExceptRightAfterUserInput() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -26,7 +26,7 @@ final class TickRenderTests: XCTestCase {
         renderer.view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         window.contentView?.addSubview(renderer.view)
         renderer.load()
-        send(renderer, [
+        try send(renderer, [
             ["op": "el", "id": 1, "tag": "body", "attrs": [], "adopt": "body"],
             ["op": "el", "id": 2, "tag": "style", "attrs": []],
             ["op": "css", "id": 2, "text": "body { margin: 0; } .tick { width: 100px; height: 10px; animation: blink 200ms linear infinite alternate; } @keyframes blink { from { background-color: #f00; } to { background-color: #00f; } }"],
@@ -37,7 +37,7 @@ final class TickRenderTests: XCTestCase {
         pump(10, until: { renderer.rendersAtTick && !renderer.isPreparingTiles && renderer.heldOpBatches == 0 })
         XCTAssertTrue(renderer.rendersAtTick)
         let before = renderer.layoutCount
-        send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "a"]])
+        try send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "a"]])
         XCTAssertEqual(renderer.layoutCount, before)
         pump(5, until: { renderer.layoutCount > before })
         XCTAssertGreaterThan(renderer.layoutCount, before)
@@ -46,7 +46,7 @@ final class TickRenderTests: XCTestCase {
         XCTAssertFalse(renderer.rendersAtTick)
         let atInput = renderer.layoutCount
         let rastering = renderer.isPreparingTiles
-        send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "b"]])
+        try send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "b"]])
         if rastering {
             XCTAssertEqual(renderer.heldOpBatches, 1)
             pump(10, until: { !renderer.isPreparingTiles })
@@ -63,7 +63,7 @@ final class TickRenderTests: XCTestCase {
         pump(10, until: {
             if renderer.isPreparingTiles && !sentDuringRaster {
                 sentDuringRaster = true
-                send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "c"]])
+                do { try send(renderer, [["op": "attr", "id": 5, "name": "title", "value": "c"]]) } catch { XCTFail("\(error)") }
                 XCTAssertEqual(renderer.heldOpBatches, 1)
             }
             return sentDuringRaster && !renderer.isPreparingTiles
@@ -75,7 +75,7 @@ final class TickRenderTests: XCTestCase {
         renderer.destroy()
     }
 
-    func testScreenAndBackingChangeStormsCoalesceIntoOneTrailingRefresh() {
+    func testScreenAndBackingChangeStormsCoalesceIntoOneTrailingRefresh() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -86,7 +86,7 @@ final class TickRenderTests: XCTestCase {
         renderer.view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         window.contentView?.addSubview(renderer.view)
         renderer.load()
-        send(renderer, [
+        try send(renderer, [
             ["op": "el", "id": 1, "tag": "body", "attrs": [], "adopt": "body"],
             ["op": "el", "id": 5, "tag": "div", "attrs": [["style", "height:40px;background:#08f"]]],
             ["op": "ins", "id": 5, "parent": 1],

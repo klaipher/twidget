@@ -29,7 +29,7 @@ final class ScrollResizeTraceTests: XCTestCase {
             for tile in layer.content.sublayers ?? [] {
                 let contents = try XCTUnwrap(tile.contents)
                 let expected = try XCTUnwrap(document.copyScrollContent(attribute: "data-key", value: "3", rect: tile.frame.insetBy(dx: -1 / scale, dy: -1 / scale), scale: scale))
-                let image = contents as! CGImage
+                let image = try XCTUnwrap(cfCast(contents, to: CGImage.self))
                 XCTAssertEqual(image.dataProvider?.data as Data?, expected.dataProvider?.data as Data?)
                 XCTAssertEqual(tile.contentsScale, scale)
                 XCTAssertEqual(tile.contentsRect.width, tile.frame.width * scale / CGFloat(expected.width))

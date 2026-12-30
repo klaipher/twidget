@@ -48,10 +48,10 @@ final class TextSelectionTests: XCTestCase {
             return try XCTUnwrap(renderer.elementBounds()[renderer.dom.publicId(node)])
         }
 
-        func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1) {
+        func send(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1) throws {
             let view = renderer.view
             let location = view.convert(point, to: nil)
-            let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1)!
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1))
             switch type {
             case .leftMouseDown: view.mouseDown(with: event)
             case .leftMouseDragged: view.mouseDragged(with: event)
@@ -60,11 +60,11 @@ final class TextSelectionTests: XCTestCase {
             }
         }
 
-        func drag(from: CGPoint, to: CGPoint) {
-            send(.leftMouseDown, from)
-            send(.leftMouseDragged, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2))
-            send(.leftMouseDragged, to)
-            send(.leftMouseUp, to)
+        func drag(from: CGPoint, to: CGPoint) throws {
+            try send(.leftMouseDown, from)
+            try send(.leftMouseDragged, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2))
+            try send(.leftMouseDragged, to)
+            try send(.leftMouseUp, to)
         }
     }
 
@@ -74,17 +74,17 @@ final class TextSelectionTests: XCTestCase {
         let h = try Harness(self, html: TextSelectionTests.html)
         defer { h.close() }
         let child = try h.bounds("child")
-        h.drag(from: CGPoint(x: child.minX + 1, y: child.midY), to: CGPoint(x: child.maxX - 1, y: child.midY))
+        try h.drag(from: CGPoint(x: child.minX + 1, y: child.midY), to: CGPoint(x: child.maxX - 1, y: child.midY))
         XCTAssertEqual(h.renderer.selectedText, "Selectable words here")
         XCTAssertEqual(h.changes, [true])
 
         let plain = try h.bounds("plain")
-        h.drag(from: CGPoint(x: plain.minX + 1, y: plain.midY), to: CGPoint(x: plain.maxX - 1, y: plain.midY))
+        try h.drag(from: CGPoint(x: plain.minX + 1, y: plain.midY), to: CGPoint(x: plain.maxX - 1, y: plain.midY))
         XCTAssertNil(h.renderer.selectedText)
         XCTAssertEqual(h.changes, [true, false])
 
         let off = try h.bounds("off")
-        h.drag(from: CGPoint(x: off.minX + 1, y: off.midY), to: CGPoint(x: off.maxX - 1, y: off.midY))
+        try h.drag(from: CGPoint(x: off.minX + 1, y: off.midY), to: CGPoint(x: off.maxX - 1, y: off.midY))
         XCTAssertNil(h.renderer.selectedText)
     }
 
@@ -93,11 +93,11 @@ final class TextSelectionTests: XCTestCase {
         defer { h.close() }
         let child = try h.bounds("child")
         let point = CGPoint(x: child.minX + 3, y: child.midY)
-        h.send(.leftMouseDown, point, clicks: 2)
-        h.send(.leftMouseUp, point, clicks: 2)
+        try h.send(.leftMouseDown, point, clicks: 2)
+        try h.send(.leftMouseUp, point, clicks: 2)
         XCTAssertEqual(h.renderer.selectedText, "Selectable")
-        h.send(.leftMouseDown, CGPoint(x: child.maxX + 5, y: child.midY))
-        h.send(.leftMouseUp, CGPoint(x: child.maxX + 5, y: child.midY))
+        try h.send(.leftMouseDown, CGPoint(x: child.maxX + 5, y: child.midY))
+        try h.send(.leftMouseUp, CGPoint(x: child.maxX + 5, y: child.midY))
         XCTAssertNil(h.renderer.selectedText)
         XCTAssertEqual(h.changes, [true, false])
     }
@@ -106,7 +106,7 @@ final class TextSelectionTests: XCTestCase {
         let h = try Harness(self, html: TextSelectionTests.html)
         defer { h.close() }
         let child = try h.bounds("child")
-        h.drag(from: CGPoint(x: child.minX + 1, y: child.midY), to: CGPoint(x: child.midX, y: child.midY))
+        try h.drag(from: CGPoint(x: child.minX + 1, y: child.midY), to: CGPoint(x: child.midX, y: child.midY))
         let path = try XCTUnwrap(h.renderer.documentView.textSelection.layer.path)
         XCTAssertGreaterThan(path.boundingBox.width, 10)
         XCTAssertEqual(path.boundingBox.minY, child.minY, accuracy: 4)
@@ -119,7 +119,7 @@ final class TextSelectionTests: XCTestCase {
         let h = try Harness(self, html: #"<p id="p">Default text<i id="done"></i></p>"#)
         defer { h.close() }
         let p = try h.bounds("p")
-        h.drag(from: CGPoint(x: p.minX + 1, y: p.midY), to: CGPoint(x: p.maxX - 1, y: p.midY))
+        try h.drag(from: CGPoint(x: p.minX + 1, y: p.midY), to: CGPoint(x: p.maxX - 1, y: p.midY))
         XCTAssertNil(h.renderer.selectedText)
         XCTAssertEqual(h.changes, [])
     }

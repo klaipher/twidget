@@ -13,7 +13,7 @@ final class NestedClipCompositingTests: XCTestCase {
         dom.apply(["op": "el", "id": 3, "tag": "body", "adopt": "body"])
         dom.apply(["op": "el", "id": 5, "tag": "style", "attrs": []])
         dom.apply(["op": "ins", "id": 5, "parent": 2])
-        let css = "body{margin:0;width:\(Int(side))px;height:\(Int(side))px;background:#fff}.card{margin:10px;padding:\(cardPadding)px;overflow:hidden;border-radius:\(cardRadius)px;background:#dde}.stage{position:relative;height:200px;overflow:hidden;border-radius:\(stageRadius)px;background:#eef0f6;border:1px solid #888}.t{position:absolute;width:60px;height:60px;border-radius:6px}@keyframes slide{from{transform:translate(-30px,-20px) rotate(10deg)}to{transform:translate(200px,170px) rotate(40deg)}}"
+        let css = "body{margin:0;width:\(Int(saturating: side))px;height:\(Int(saturating: side))px;background:#fff}.card{margin:10px;padding:\(cardPadding)px;overflow:hidden;border-radius:\(cardRadius)px;background:#dde}.stage{position:relative;height:200px;overflow:hidden;border-radius:\(stageRadius)px;background:#eef0f6;border:1px solid #888}.t{position:absolute;width:60px;height:60px;border-radius:6px}@keyframes slide{from{transform:translate(-30px,-20px) rotate(10deg)}to{transform:translate(200px,170px) rotate(40deg)}}"
         dom.apply(["op": "text", "id": 6, "data": css])
         dom.apply(["op": "ins", "id": 6, "parent": 5])
         dom.apply(["op": "el", "id": 10, "tag": "div", "attrs": [["class", "card"]]])
@@ -58,7 +58,7 @@ final class NestedClipCompositingTests: XCTestCase {
         host.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         host.isGeometryFlipped = true
         let compositor = WidgetCompositor(host: host)
-        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: scale, space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: scale, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)))
         XCTAssertFalse(compositor.ids.isEmpty)
         for step in [0, 1, 2, 3, 4] {
             let sample = animator.sample(now: Double(step) / 4)
@@ -68,9 +68,9 @@ final class NestedClipCompositingTests: XCTestCase {
             let rect = CGRect(x: 0, y: 0, width: side, height: side)
             let expectedImage = try XCTUnwrap(reference.copyImage(maxWidth: side, rect: rect, scale: scale))
             let baseImage = try XCTUnwrap(reference.copyImage(maxWidth: side, rect: rect, scale: scale, excluding: Set(compositor.ids.map { String($0) }), attribute: WidgetDOM.idAttribute))
-            func pixels(_ image: CGImage, overlay: Bool) -> [UInt8] {
-                let width = Int(side * scale)
-                let context = CGContext(data: nil, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func pixels(_ image: CGImage, overlay: Bool) throws -> [UInt8] {
+                let width = Int(saturating: side * scale)
+                let context = try XCTUnwrap(CGContext(data: nil, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                 context.scaleBy(x: scale, y: scale)
                 context.draw(image, in: rect)
                 if overlay {
@@ -78,9 +78,9 @@ final class NestedClipCompositingTests: XCTestCase {
                     context.scaleBy(x: 1, y: -1)
                     host.render(in: context)
                 }
-                return Array(UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: width * width * 4))
+                return Array(UnsafeBufferPointer(start: try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), count: width * width * 4))
             }
-            let expected = pixels(expectedImage, overlay: false), actual = pixels(baseImage, overlay: true)
+            let expected = try pixels(expectedImage, overlay: false), actual = try pixels(baseImage, overlay: true)
             let differing = zip(expected, actual).filter { abs(Int($0) - Int($1)) > 24 }.count
             XCTAssertLessThanOrEqual(differing, 400, "step=\(step) composited=\(compositor.ids.count)")
         }

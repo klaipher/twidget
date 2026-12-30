@@ -9,7 +9,7 @@ struct EffectColor: Equatable {
     var a: Double
 
     static let black = EffectColor(r: 0, g: 0, b: 0, a: 1)
-    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let space = CGColorSpace.widgetSRGB
 
     static func parse(_ text: String) -> EffectColor? {
         guard let color = CSSColor.parse(text), let srgb = color.converted(to: space, intent: .defaultIntent, options: nil), let c = srgb.components, c.count == 4 else {
@@ -428,15 +428,15 @@ final class WidgetEffectLayers {
                 index += 1
             }
             if needsContentLayer {
-                if content == nil {
-                    let content = CALayer()
+                let content = self.content ?? CALayer()
+                if self.content == nil {
                     content.name = "tw.content"
                     content.contentsGravity = .resize
                     self.content = content
                 }
-                content?.frame = layer.bounds
-                if content?.superlayer !== layer {
-                    layer.twInsertSublayer(content!, at: index)
+                content.frame = layer.bounds
+                if content.superlayer !== layer {
+                    layer.twInsertSublayer(content, at: index)
                 }
             } else {
                 content?.twRemoveFromSuperlayer()
@@ -473,38 +473,50 @@ final class WidgetEffectLayers {
         var encoded = false
         for (index, step) in steps.enumerated() {
             if step.isColor && !encoded {
-                let encode = CIFilter(name: "CILinearToSRGBToneCurve")!
+                guard let encode = CIFilter(name: "CILinearToSRGBToneCurve") else {
+                    return nil
+                }
                 encode.name = "twE\(index)"
                 filters.append(encode)
                 encoded = true
             } else if !step.isColor && encoded {
-                let decode = CIFilter(name: "CISRGBToneCurveToLinear")!
+                guard let decode = CIFilter(name: "CISRGBToneCurveToLinear") else {
+                    return nil
+                }
                 decode.name = "twD\(index)"
                 filters.append(decode)
                 encoded = false
             }
             switch step.kind {
             case .blur:
-                let blur = CIFilter(name: "CIGaussianBlur")!
+                guard let blur = CIFilter(name: "CIGaussianBlur") else {
+                    return nil
+                }
                 blur.name = filterName(index)
                 blur.setValue(step.radius, forKey: kCIInputRadiusKey)
                 filters.append(blur)
             case .dropShadow:
                 break
             default:
-                let matrix = CIFilter(name: "CIColorMatrix")!
+                guard let matrix = CIFilter(name: "CIColorMatrix") else {
+                    return nil
+                }
                 matrix.name = filterName(index)
                 for (key, vector) in vectors(step.matrix) {
                     matrix.setValue(vector, forKey: key)
                 }
                 filters.append(matrix)
-                let clamp = CIFilter(name: "CIColorClamp")!
+                guard let clamp = CIFilter(name: "CIColorClamp") else {
+                    return nil
+                }
                 clamp.name = "twC\(index)"
                 filters.append(clamp)
             }
         }
         if encoded {
-            let decode = CIFilter(name: "CISRGBToneCurveToLinear")!
+            guard let decode = CIFilter(name: "CISRGBToneCurveToLinear") else {
+                return nil
+            }
             decode.name = "twD\(steps.count)"
             filters.append(decode)
         }
@@ -557,7 +569,7 @@ final class WidgetEffectLayers {
             out.append(Channel(layer: shadowLayer, keyPath: "shadowRadius", value: { NSNumber(value: $0.shadows[item].blur / 2) }))
             out.append(Channel(layer: shadowLayer, keyPath: "shadowOffset", value: { NSValue(size: NSSize(width: $0.shadows[item].x, height: $0.shadows[item].y)) }))
             out.append(Channel(layer: shadowLayer, keyPath: "shadowColor", value: { $0.shadows[item].color.cgColor }))
-            out.append(Channel(layer: shadowLayer, keyPath: "shadowPath", value: { [unowned self] in self.shadowPath($0.shadows[item]) }))
+            out.append(Channel(layer: shadowLayer, keyPath: "shadowPath", value: { [self] in shadowPath($0.shadows[item]) }))
         }
         return out
     }
@@ -645,7 +657,7 @@ final class WidgetEffectLayers {
         let margin = 3 * filters.reduce(0) { $0 + radius($1) }
         let area = bounds.insetBy(dx: -ceil(margin), dy: -ceil(margin))
         let pw = Int(ceil(area.width * scale)), ph = Int(ceil(area.height * scale))
-        guard pw > 0, ph > 0, pw * ph < 64 << 20, let offscreen = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard pw > 0, ph > 0, pw * ph < 64 << 20, let offscreen = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             body(ctx)
             return
         }

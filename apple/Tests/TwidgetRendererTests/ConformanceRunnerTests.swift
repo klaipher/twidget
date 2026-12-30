@@ -403,7 +403,7 @@ final class ConformanceRunnerTests: XCTestCase {
             let screenHeight = NSScreen.screens.first?.frame.height ?? 0
             let chunks = 4
             for _ in 0..<chunks {
-                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-dy / Double(chunks)), wheel2: 0, wheel3: 0) else {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(clamping: Int(saturating: -dy / Double(chunks))), wheel2: 0, wheel3: 0) else {
                     return
                 }
                 cg.location = CGPoint(x: onScreen.x, y: screenHeight - onScreen.y)
@@ -431,12 +431,12 @@ final class ConformanceRunnerTests: XCTestCase {
             return Double(cg.width) / Double(image.size.width)
         }
 
-        func saveSnapshot(into url: URL) -> [Double]? {
+        func saveSnapshot(into url: URL) throws -> [Double]? {
             guard let image = probe.inner.snapshot(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 return nil
             }
-            let w = Int((image.size.width * 2).rounded()), h = Int((image.size.height * 2).rounded())
-            guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            let w = Int(saturating: (image.size.width * 2).rounded()), h = Int(saturating: (image.size.height * 2).rounded())
+            guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return nil
             }
             ctx.interpolationQuality = .high
@@ -447,7 +447,7 @@ final class ConformanceRunnerTests: XCTestCase {
             return [Double(image.size.width), Double(image.size.height)]
         }
 
-        func crop(_ rect: [Double], into url: URL) -> Bool {
+        func crop(_ rect: [Double], into url: URL) throws -> Bool {
             guard rect.count == 4, let image = probe.inner.snapshot(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 return false
             }
@@ -456,8 +456,8 @@ final class ConformanceRunnerTests: XCTestCase {
             guard let part = cg.cropping(to: source) else {
                 return false
             }
-            let w = Int(rect[2] * 2), h = Int(rect[3] * 2)
-            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            let w = Int(saturating: rect[2] * 2), h = Int(saturating: rect[3] * 2)
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return false
             }
             ctx.interpolationQuality = .high
@@ -492,7 +492,7 @@ final class ConformanceRunnerTests: XCTestCase {
     }
 
     private func perform(_ actions: [[String: Any]], session: Session) -> [Int] {
-        let idle: (TimeInterval) -> Void = { [unowned self] seconds in self.pump(seconds) }
+        let idle: (TimeInterval) -> Void = { [weak self] seconds in self?.pump(seconds) }
         let host = session.host
         var skipped: [Int] = []
         for (index, action) in actions.enumerated() {
@@ -577,7 +577,7 @@ final class ConformanceRunnerTests: XCTestCase {
         let crops = out.appendingPathComponent("crops")
         try FileManager.default.createDirectory(at: crops, withIntermediateDirectories: true)
         if ProcessInfo.processInfo.environment["TW_CONFORMANCE_SNAPSHOTS"] == "1" {
-            _ = session.saveSnapshot(into: out.appendingPathComponent("\(stem).\(theme).png"))
+            _ = try session.saveSnapshot(into: out.appendingPathComponent("\(stem).\(theme).png"))
         }
         for stage in (test["stages"] as? [[String: Any]]) ?? [] {
             guard let name = stage["name"] as? String, ((stage["themes"] as? [String]) ?? []).contains(theme) else {
@@ -585,7 +585,7 @@ final class ConformanceRunnerTests: XCTestCase {
             }
             let rect = ((stage["rect"] as? [NSNumber]) ?? []).map { $0.doubleValue }
             let relative = "crops/\(stem).\(theme).\(name).png"
-            if session.crop(rect, into: out.appendingPathComponent(relative)) {
+            if try session.crop(rect, into: out.appendingPathComponent(relative)) {
                 stages.append(["name": name, "crop": relative])
             } else {
                 stages.append(["name": name, "status": "skip", "diff": NSNull(), "detail": "no snapshot"])
@@ -722,7 +722,7 @@ final class ConformanceRunnerTests: XCTestCase {
 
     private static func hex(_ color: UInt32, alpha: Double = 1, over base: UInt32) -> String {
         let channel: (UInt32, UInt32) -> Double = { value, shift in Double((value >> shift) & 0xff) / 255 }
-        let mix: (Double, Double) -> Int = { value, under in Int((max(0, min(1, value * alpha + under * (1 - alpha))) * 255).rounded()) }
+        let mix: (Double, Double) -> Int = { value, under in Int(saturating: (max(0, min(1, value * alpha + under * (1 - alpha))) * 255).rounded()) }
         return String(format: "#%02x%02x%02x", mix(channel(color, 16), channel(base, 16)), mix(channel(color, 8), channel(base, 8)), mix(channel(color, 0), channel(base, 0)))
     }
 
@@ -860,7 +860,7 @@ final class ConformanceRunnerTests: XCTestCase {
         let state = host.diagnostics
         let viewHeight = Double(host.view.frame.height)
         let stem = id.replacingOccurrences(of: "visual/", with: "").replacingOccurrences(of: "/", with: "_")
-        let suffix = "\(stem).\(theme).\(Int(width))"
+        let suffix = "\(stem).\(theme).\(Int(saturating: width))"
         let crops = out.appendingPathComponent("crops")
         let full = out.appendingPathComponent("full")
         try FileManager.default.createDirectory(at: crops, withIntermediateDirectories: true)
@@ -875,19 +875,19 @@ final class ConformanceRunnerTests: XCTestCase {
                 stages.append(["name": name, "status": "skip", "diff": NSNull(), "detail": "the widget published no rect"])
                 continue
             }
-            let relative = "crops/\(stem).\(theme).\(Int(width)).\(name).png"
-            if live.crop(rect, into: out.appendingPathComponent(relative)) {
+            let relative = "crops/\(stem).\(theme).\(Int(saturating: width)).\(name).png"
+            if try live.crop(rect, into: out.appendingPathComponent(relative)) {
                 stages.append(["name": name, "crop": relative, "rect": rect, "beyondCap": rect[1] + rect[3] > Double(ConformanceRunnerTests.maximumHeight)])
             } else {
                 stages.append(["name": name, "status": "skip", "diff": NSNull(), "detail": "no snapshot", "rect": rect])
             }
         }
-        let snapshotSize = live.saveSnapshot(into: full.appendingPathComponent("\(suffix).png"))
+        let snapshotSize = try live.saveSnapshot(into: full.appendingPathComponent("\(suffix).png"))
         var sdk: [String: Any] = [:]
         if isSdk {
             var probe: [[String: Any]] = []
             if explore && actions.isEmpty && host.diagnostics.dead == nil {
-                let idle: (TimeInterval) -> Void = { [unowned self] seconds in self.pump(seconds) }
+                let idle: (TimeInterval) -> Void = { [weak self] seconds in self?.pump(seconds) }
                 for target in orderedTargets(live.probe.published) {
                     if host.diagnostics.dead != nil {
                         probe.append(["target": target.name, "skipped": "widget dead"])
@@ -902,7 +902,7 @@ final class ConformanceRunnerTests: XCTestCase {
                     let mark = recorder.actions.count
                     pump(2.5)
                     probe.append(["target": "(2.5 s after the last tap)", "actions": Array(recorder.actions[mark...])])
-                    _ = live.saveSnapshot(into: full.appendingPathComponent("\(suffix).probed.png"))
+                    _ = try live.saveSnapshot(into: full.appendingPathComponent("\(suffix).probed.png"))
                 }
             }
             sdk["probeTaps"] = probe
@@ -923,7 +923,7 @@ final class ConformanceRunnerTests: XCTestCase {
                 pump(30, until: { again.host.diagnostics.loaded || again.host.diagnostics.dead != nil })
                 pump(5, until: { ["done", "awaiting"].contains(again.status ?? "") || again.host.diagnostics.dead != nil })
                 pump(0.5)
-                _ = again.saveSnapshot(into: full.appendingPathComponent("\(suffix).recreated.png"))
+                _ = try again.saveSnapshot(into: full.appendingPathComponent("\(suffix).recreated.png"))
                 sdk["recreated"] = ["published": checksSummary(again.probe.published), "dead": again.host.diagnostics.dead ?? NSNull(), "actions": second.actions, "height": Double(again.host.diagnostics.height)] as [String: Any]
                 again.close()
             }
@@ -931,7 +931,7 @@ final class ConformanceRunnerTests: XCTestCase {
         }
         let errors = state.logs.filter { $0.level == "error" }.map { String(($0.text.components(separatedBy: "\n").first ?? "").prefix(200)) }
         let checks = (published?["checks"] as? [[Any]]) ?? []
-        print("CONFORMANCE \(id) \(theme) w\(Int(width)) \(published?["status"] as? String ?? "none") checks=\(checks.count) stages=\(stages.count) height=\(state.height) view=\(viewHeight) actions=\(recorder.actions.count)\(state.dead.map { " DEAD \($0)" } ?? "")")
+        print("CONFORMANCE \(id) \(theme) w\(Int(saturating: width)) \(published?["status"] as? String ?? "none") checks=\(checks.count) stages=\(stages.count) height=\(state.height) view=\(viewHeight) actions=\(recorder.actions.count)\(state.dead.map { " DEAD \($0)" } ?? "")")
         var run: [String: Any] = [
             "id": id, "theme": theme, "width": Double(width),
             "loaded": state.loaded, "dead": state.dead ?? NSNull(), "status": published?["status"] as? String ?? "none",

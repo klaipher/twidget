@@ -19,7 +19,7 @@ final class SwipeWidgetRegressionTests: XCTestCase {
         let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
         let local = view.convert(point, to: nil)
         event.location = CGPoint(x: local.x, y: (NSScreen.screens.first?.frame.height ?? 0) - local.y)
-        event.setIntegerValueField(CGEventField(rawValue: 88)!, value: 1)
+        event.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 88)), value: 1)
         let native = try XCTUnwrap(NSEvent(cgEvent: event))
         let routed = view.convert(native.locationInWindow, from: nil)
         XCTAssertEqual(routed.x, point.x, accuracy: 0.5)

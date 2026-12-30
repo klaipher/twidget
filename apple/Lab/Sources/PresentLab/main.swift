@@ -13,6 +13,15 @@ let seconds = Double(option("--seconds") ?? "8") ?? 8
 let tiles = Int(option("--tiles") ?? "4") ?? 4
 let scale: CGFloat = 2
 
+/// A lab run without this piece measures nothing: it says what is missing and ends.
+func need<T>(_ value: T?, _ what: String) -> T {
+    guard let value = value else {
+        print("missing: \(what)")
+        exit(1)
+    }
+    return value
+}
+
 func processCPU() -> Double {
     var usage = rusage()
     getrusage(RUSAGE_SELF, &usage)
@@ -26,7 +35,7 @@ func kernelCPU() -> Double {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let screen = NSScreen.main!.visibleFrame
+let screen = need(NSScreen.main, "a screen").visibleFrame
 let window = NSWindow(contentRect: NSRect(x: screen.maxX - 440, y: screen.minY + 20, width: 400, height: 720), styleMask: [.titled], backing: .buffered, defer: false)
 window.title = "PresentLab \(mode)"
 window.level = .floating
@@ -35,7 +44,7 @@ host.wantsLayer = true
 host.layer?.isGeometryFlipped = true
 window.contentView = host
 window.orderFrontRegardless()
-let space = window.colorSpace!.cgColorSpace!
+let space = need(window.colorSpace?.cgColorSpace, "the colour space of the window")
 let tileSize = CGSize(width: 400, height: 64)
 
 var frame = 0
@@ -55,7 +64,7 @@ case "cgimage":
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for l in layers {
-            let ctx = CGContext(data: nil, width: 800, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            let ctx = need(CGContext(data: nil, width: 800, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), "a drawing context")
             ctx.setFillColor(CGColor(red: CGFloat(frame % 100) / 100, green: 0.5, blue: 0.5, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 128))
             l.contents = ctx.makeImage()
@@ -72,7 +81,7 @@ case "iosurface":
         host.layer?.addSublayer(l)
         layers.append(l)
         pools.append((0 ..< 3).map { _ in
-            let s = IOSurface(properties: [.width: 800, .height: 128, .bytesPerElement: 4, .pixelFormat: 0x42475241])!
+            let s = need(IOSurface(properties: [.width: 800, .height: 128, .bytesPerElement: 4, .pixelFormat: 0x42475241]), "a surface")
             if let plist = space.copyPropertyList() { IOSurfaceSetValue(unsafeBitCast(s, to: IOSurfaceRef.self), kIOSurfaceColorSpace, plist) }
             return s
         })
@@ -83,7 +92,7 @@ case "iosurface":
         for (i, l) in layers.enumerated() {
             let s = pools[i].first { !$0.isInUse && $0 !== (l.contents as AnyObject?) } ?? pools[i][frame % 3]
             s.lock(options: [], seed: nil)
-            let ctx = CGContext(data: s.baseAddress, width: 800, height: 128, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            let ctx = need(CGContext(data: s.baseAddress, width: 800, height: 128, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), "a drawing context")
             ctx.setFillColor(CGColor(red: CGFloat(frame % 100) / 100, green: 0.5, blue: 0.5, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: 800, height: 128))
             s.unlock(options: [], seed: nil)
@@ -92,8 +101,8 @@ case "iosurface":
         CATransaction.commit()
     }
 default:
-    let device = MTLCreateSystemDefaultDevice()!
-    let queue = device.makeCommandQueue()!
+    let device = need(MTLCreateSystemDefaultDevice(), "Metal")
+    let queue = need(device.makeCommandQueue(), "a command queue")
     let layer = CAMetalLayer()
     layer.device = device
     layer.pixelFormat = .bgra8Unorm

@@ -8,6 +8,7 @@ public enum WidgetCanvasImages {
         set { state.withLock { $0.fallback = newValue } }
     }
 
+    // Sendable: set once and read under `state`'s lock; the canvas is asked for its picture by the layout, on the executor that draws it.
     private struct Weak: @unchecked Sendable {
         weak var canvas: WidgetCanvas?
         init(_ canvas: WidgetCanvas) {
@@ -55,7 +56,7 @@ public enum WidgetCanvasImages {
     }
 
     private static let placeholder: CGImage? = {
-        let ctx = unsafe CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        let ctx = unsafe CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         return ctx?.makeImage()
     }()
 

@@ -74,7 +74,7 @@ final class WidgetSafeAreaTests: XCTestCase {
         })
         defer { host.destroy(); window.close() }
         let renderer = try XCTUnwrap(made)
-        host.view.frame = window.contentView!.bounds
+        host.view.frame = try XCTUnwrap(window.contentView).bounds
         window.contentView?.addSubview(host.view)
         func ready(_ bottom: Int, _ calls: Int) -> Bool {
             guard let value = renderer.dom.html.attribute("data-safe"), let report = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any], let area = report["area"] as? [String: Int] else { return false }
@@ -125,7 +125,7 @@ final class WidgetSafeAreaTests: XCTestCase {
                     return renderer
                 })
                 let renderer = try XCTUnwrap(made)
-                host.view.frame = window.contentView!.bounds
+                host.view.frame = try XCTUnwrap(window.contentView).bounds
                 window.contentView?.addSubview(host.view)
                 host.onChange = { [weak host] diagnostics in
                     guard let host, abs(host.view.frame.height - diagnostics.height) > 0.5 else { return }
@@ -139,9 +139,9 @@ final class WidgetSafeAreaTests: XCTestCase {
                     XCTAssertNil(host.diagnostics.dead, file)
                     XCTAssertNil(host.diagnostics.lastError, file)
                     let vars = Dictionary(uniqueKeysWithValues: renderer.dom.rootVariables)
-                    XCTAssertEqual(vars["--tg-content-safe-area-inset-bottom"], "\(Int(area.bottom))px", file)
-                    XCTAssertEqual(vars["--tg-content-safe-area-corner-left"], "\(Int(area.cornerLeft))px", file)
-                    XCTAssertEqual(vars["--tg-content-safe-area-corner-right"], "\(Int(area.cornerRight))px", file)
+                    XCTAssertEqual(vars["--tg-content-safe-area-inset-bottom"], "\(Int(saturating: area.bottom))px", file)
+                    XCTAssertEqual(vars["--tg-content-safe-area-corner-left"], "\(Int(saturating: area.cornerLeft))px", file)
+                    XCTAssertEqual(vars["--tg-content-safe-area-corner-right"], "\(Int(saturating: area.cornerRight))px", file)
                     let name = (file as NSString).lastPathComponent.replacingOccurrences(of: ".html", with: "") + "-" + theme + "-" + mode
                     var result: [String: Any] = ["file": file, "theme": theme, "caption": mode, "height": host.diagnostics.height, "bottom": area.bottom, "cornerLeft": area.cornerLeft, "cornerRight": area.cornerRight]
                     if let output {

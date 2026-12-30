@@ -103,10 +103,14 @@ final class WidgetTaskPresentationTests: XCTestCase {
             let previousCommits = commits
             queue.sync { sizes.removeAll() }
             executor.async {
-                let button = renderer.dom.nodes.values.first { $0.tag == "button" && WidgetDOM.textContent($0) == title }!
-                let id = renderer.dom.publicId(button)
-                renderer.noteUserInput()
-                renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
+                do {
+                    let button = try XCTUnwrap(renderer.dom.nodes.values.first { $0.tag == "button" && WidgetDOM.textContent($0) == title })
+                    let id = renderer.dom.publicId(button)
+                    renderer.noteUserInput()
+                    renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
+                } catch {
+                    XCTFail("\(error)")
+                }
             }
             pump { commits > previousCommits && queue.sync { renderer.taskDepth == 0 && renderer.isPrepared && renderer.heldOpBatches == 0 } }
             let final = host.diagnostics.height

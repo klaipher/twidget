@@ -5,7 +5,7 @@ import LiteHTML
 
 final class WidgetResizeDiffTests: XCTestCase {
     private func layout(_ blocks: [(Int, CGFloat)], wrap: Bool = true) -> (bounds: [Int: CGRect], height: CGFloat) {
-        let body = blocks.map { "<div data-lh-id=\"\($0.0)\" style=\"height:\(Int($0.1))px\"></div>" }.joined()
+        let body = blocks.map { "<div data-lh-id=\"\($0.0)\" style=\"height:\(Int(saturating: $0.1))px\"></div>" }.joined()
         let content = wrap ? "<div data-lh-id=\"5\">\(body)</div>" : body
         let html = "<html data-lh-id=\"1\"><body data-lh-id=\"3\" style=\"margin:0\">\(content)</body></html>"
         let document = LHDocument(html: html, css: nil, previous: nil)

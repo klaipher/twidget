@@ -56,7 +56,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         renderer.load()
@@ -92,7 +92,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         renderer.load()
@@ -125,7 +125,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         renderer.load()
@@ -173,7 +173,7 @@ final class ScrollLayerTests: XCTestCase {
                 ["op": "el", "id": 4, "tag": "div", "attrs": [["style", "height:400px"]]], ["op": "ins", "id": 4, "parent": 3],
                 request,
             ]
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
             XCTAssertEqual(renderer.scrolling.offset(3).y, 200, method)
         }
@@ -187,7 +187,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         renderer.load()
@@ -222,7 +222,7 @@ final class ScrollLayerTests: XCTestCase {
         window.contentView?.addSubview(renderer.view)
         defer { renderer.destroy(); window.orderOut(nil) }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
         }
         renderer.load()
         try send([
@@ -252,13 +252,13 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         func redAtTop() throws -> Int {
             let image = try XCTUnwrap(renderer.snapshot())
             let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            return red(cgImage, 20, scale: cgImage.width / 240)
+            return try red(cgImage, 20, scale: cgImage.width / 240)
         }
         renderer.load()
         try send([
@@ -303,7 +303,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.schedule = { scheduled.append($0) }
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
             while !scheduled.isEmpty { scheduled.removeFirst()() }
         }
         renderer.load()
@@ -335,7 +335,7 @@ final class ScrollLayerTests: XCTestCase {
         layer.ensureTiles(document: document, scale: 2, attribute: "id")
         pump(2, until: { layer.rasterCount == layer.tileCount })
         XCTAssertEqual(layer.rasterCount, layer.tileCount)
-        let context = try XCTUnwrap(CGContext(data: nil, width: 680, height: 280, bitsPerComponent: 8, bytesPerRow: 680 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 680, height: 280, bitsPerComponent: 8, bytesPerRow: 680 * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.scaleBy(x: 2, y: 2)
         root.render(in: context)
         let image = try XCTUnwrap(context.makeImage())
@@ -364,7 +364,7 @@ final class ScrollLayerTests: XCTestCase {
         window.contentView?.addSubview(renderer.view)
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
         }
         renderer.load()
         var ops: [[String: Any]] = [
@@ -394,7 +394,7 @@ final class ScrollLayerTests: XCTestCase {
         pump(1, until: { renderer.scrolling.offset(3).y == 0 })
         try reveal(2)
         pump(1, until: { renderer.scrolling.offset(3).y > 20 })
-        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: wheel(10)))
+        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: try wheel(10)))
         let interrupted = renderer.scrolling.offset(3)
         pump(0.4)
         XCTAssertEqual(renderer.scrolling.offset(3), interrupted)
@@ -414,7 +414,7 @@ final class ScrollLayerTests: XCTestCase {
         renderer.view.frame = NSRect(x: 0, y: 0, width: 200, height: 180)
         defer { renderer.destroy() }
         func send(_ ops: [[String: Any]]) throws {
-            renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
         }
         renderer.load()
         var ops: [[String: Any]] = [
@@ -441,11 +441,16 @@ final class ScrollLayerTests: XCTestCase {
         XCTAssertEqual(renderer.scrolling.geometries[5]?.viewport.minY, 0)
         func tileRed() -> Int? {
             guard let tile = layer.content.sublayers?.first(where: { $0.frame.contains(CGPoint(x: 100, y: 250)) }), let image = tile.contents else { return nil }
-            return red(image as! CGImage, 250 - Int(tile.frame.minY), scale: Int(tile.contentsScale))
+            guard let picture = cfCast(image, to: CGImage.self) else { return nil }
+            do {
+                return try red(picture, 250 - Int(saturating: tile.frame.minY), scale: Int(saturating: tile.contentsScale))
+            } catch {
+                return nil
+            }
         }
         pump(1, until: { tileRed() == 255 })
         XCTAssertEqual(tileRed(), 255)
-        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: wheel(-20)))
+        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: try wheel(-20)))
         XCTAssertEqual(renderer.scrolling.offset(5).y, 20)
         XCTAssertEqual(renderer.scrolling.offset(3).y, 200)
         pump(1, until: { tileRed() == 0 })
@@ -489,8 +494,8 @@ final class ScrollLayerTests: XCTestCase {
         XCTAssertEqual(before.scrollRasterCount, firstFill)
         XCTAssertEqual(after.scrollRasterCount, layer.tileCount)
         for tile in layer.content.sublayers ?? [] {
-            let image = try XCTUnwrap(tile.contents) as! CGImage
-            XCTAssertEqual(red(image, 10, scale: 1), 0)
+            let image = try XCTUnwrap(cfCast(XCTUnwrap(tile.contents), to: CGImage.self))
+            XCTAssertEqual(try red(image, 10, scale: 1), 0)
         }
     }
 
@@ -546,13 +551,13 @@ final class ScrollLayerTests: XCTestCase {
             ["op": "el", "id": 4, "tag": "div", "attrs": [["id", "list"]]], ["op": "ins", "id": 4, "parent": 3],
             ["op": "el", "id": 5, "tag": "div", "attrs": [["id", "rows"]]], ["op": "ins", "id": 5, "parent": 4],
         ]
-        renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops]), encoding: .utf8)))
         pump(1, until: { renderer.scrolling.geometries[4] != nil })
         XCTAssertEqual(renderer.scrolling.hitViewports[4], CGRect(x: 4, y: 4, width: 120, height: 100))
-        XCTAssertFalse(renderer.handleScroll(CGPoint(x: 200, y: 50), event: wheel(-20)))
-        XCTAssertFalse(renderer.handleScroll(CGPoint(x: 50, y: 150), event: wheel(-20)))
+        XCTAssertFalse(renderer.handleScroll(CGPoint(x: 200, y: 50), event: try wheel(-20)))
+        XCTAssertFalse(renderer.handleScroll(CGPoint(x: 50, y: 150), event: try wheel(-20)))
         XCTAssertEqual(renderer.scrolling.offset(4), .zero)
-        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: wheel(-20)))
+        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: try wheel(-20)))
         XCTAssertEqual(renderer.scrolling.offset(4).y, 20)
     }
 
@@ -594,9 +599,9 @@ final class ScrollLayerTests: XCTestCase {
         XCTAssertEqual(document.setScrollOffset(CGPoint(x: 0, y: -3), attribute: "id", value: "list"), .zero)
     }
 
-    private func red(_ image: CGImage, _ y: Int, scale: Int) -> Int {
+    private func red(_ image: CGImage, _ y: Int, scale: Int) throws -> Int {
         var data = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = try XCTUnwrap(CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: -100 * scale, y: (y * scale) - image.height + 1, width: image.width, height: image.height))
         return Int(data[0])
     }
@@ -606,13 +611,13 @@ final class ScrollLayerTests: XCTestCase {
         _ = document.setScrollOffset(CGPoint(x: 0, y: 300), attribute: "id", value: "list")
         let tile = try XCTUnwrap(document.copyScrollContent(attribute: "id", value: "list", rect: CGRect(x: 0, y: 40, width: 120, height: 60), scale: 2))
         XCTAssertEqual(tile.height, 120)
-        XCTAssertEqual(red(tile, 5, scale: 2), 255)
-        XCTAssertEqual(red(tile, 25, scale: 2), 0)
+        XCTAssertEqual(try red(tile, 5, scale: 2), 255)
+        XCTAssertEqual(try red(tile, 25, scale: 2), 0)
         document.setScrollContentExclusions(["list"], attribute: "id")
         let page = try XCTUnwrap(document.copyImage(maxWidth: 120, rect: CGRect(x: 0, y: 0, width: 120, height: 120), scale: 1))
-        XCTAssertEqual(red(page, 50, scale: 1), 255)
+        XCTAssertEqual(try red(page, 50, scale: 1), 255)
         var data = [UInt8](repeating: 0, count: 4)
-        let ctx = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let ctx = try XCTUnwrap(CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(page, in: CGRect(x: -100, y: 50 - page.height + 1, width: page.width, height: page.height))
         XCTAssertEqual(Array(data.prefix(3)), [255, 255, 255])
     }
@@ -632,12 +637,12 @@ final class ScrollLayerTests: XCTestCase {
         }
     }
 
-    private func wheel(_ dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) -> NSEvent {
-        let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0)!
-        cg.setIntegerValueField(CGEventField(rawValue: 88)!, value: 1)
-        cg.setIntegerValueField(CGEventField(rawValue: 99)!, value: phase)
-        cg.setIntegerValueField(CGEventField(rawValue: 123)!, value: momentum)
-        return NSEvent(cgEvent: cg)!
+    private func wheel(_ dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) throws -> NSEvent {
+        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
+        cg.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 88)), value: 1)
+        cg.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 99)), value: phase)
+        cg.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 123)), value: momentum)
+        return try XCTUnwrap(NSEvent(cgEvent: cg))
     }
 
     func testTrackpadGesturesClampAtEdgesWithoutBounce() throws {
@@ -665,34 +670,34 @@ final class ScrollLayerTests: XCTestCase {
             ops.append(["op": "ins", "id": 10 + row, "parent": 3])
         }
         let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
         renderer.send("{\"type\":\"listen\",\"types\":[\"scroll\"]}")
         pump(1.0, until: { renderer.scrolling.layers[3] != nil })
         let layer = try XCTUnwrap(renderer.scrolling.layers[3])
         let point = CGPoint(x: 50, y: 50)
-        XCTAssertFalse(renderer.handleScroll(point, event: wheel(30, phase: 1)))
+        XCTAssertFalse(renderer.handleScroll(point, event: try wheel(30, phase: 1)))
         for _ in 0..<5 {
-            XCTAssertFalse(renderer.handleScroll(point, event: wheel(30, phase: 2)))
+            XCTAssertFalse(renderer.handleScroll(point, event: try wheel(30, phase: 2)))
         }
-        XCTAssertFalse(renderer.handleScroll(point, event: wheel(0, phase: 4)))
+        XCTAssertFalse(renderer.handleScroll(point, event: try wheel(0, phase: 4)))
         XCTAssertEqual(renderer.scrolling.offset(3), .zero)
-        XCTAssertTrue(renderer.handleScroll(point, event: wheel(-40, phase: 1)))
+        XCTAssertTrue(renderer.handleScroll(point, event: try wheel(-40, phase: 1)))
         for _ in 0..<10 {
-            XCTAssertTrue(renderer.handleScroll(point, event: wheel(-40, phase: 2)))
+            XCTAssertTrue(renderer.handleScroll(point, event: try wheel(-40, phase: 2)))
         }
         XCTAssertEqual(renderer.scrolling.offset(3).y, 440)
         XCTAssertEqual(layer.offset.y, 440)
         for _ in 0..<20 {
-            _ = renderer.handleScroll(point, event: wheel(-60, phase: 2))
+            _ = renderer.handleScroll(point, event: try wheel(-60, phase: 2))
         }
         XCTAssertEqual(renderer.scrolling.offset(3).y, 900)
         XCTAssertEqual(layer.offset.y, 900)
-        XCTAssertTrue(renderer.handleScroll(point, event: wheel(0, phase: 4)))
+        XCTAssertTrue(renderer.handleScroll(point, event: try wheel(0, phase: 4)))
         XCTAssertEqual(layer.offset.y, 900)
         XCTAssertNil(layer.content.animationKeys())
-        XCTAssertTrue(renderer.handleScroll(point, event: wheel(-20, momentum: 1)))
-        XCTAssertTrue(renderer.handleScroll(point, event: wheel(-10, momentum: 2)))
-        XCTAssertTrue(renderer.handleScroll(point, event: wheel(0, momentum: 3)))
+        XCTAssertTrue(renderer.handleScroll(point, event: try wheel(-20, momentum: 1)))
+        XCTAssertTrue(renderer.handleScroll(point, event: try wheel(-10, momentum: 2)))
+        XCTAssertTrue(renderer.handleScroll(point, event: try wheel(0, momentum: 3)))
         XCTAssertEqual(layer.offset.y, 900)
         XCTAssertNil(layer.content.animationKeys())
         pump(0.3, until: { messages.contains { $0.contains("\"scroll\"") } })
@@ -723,13 +728,13 @@ final class ScrollLayerTests: XCTestCase {
         }
         func send(_ ops: [[String: Any]]) throws {
             let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-            renderer.send(String(data: data, encoding: .utf8)!)
+            renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
             drain()
         }
         func redAtMiddle() throws -> Int {
             let image = try XCTUnwrap(renderer.snapshot())
             let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            return red(cgImage, 50, scale: cgImage.width / 200)
+            return try red(cgImage, 50, scale: cgImage.width / 200)
         }
         renderer.load()
         var ops: [[String: Any]] = [
@@ -755,7 +760,7 @@ final class ScrollLayerTests: XCTestCase {
         XCTAssertEqual(renderer.compositedCount, 1)
         XCTAssertNil(renderer.scrolling.layers[4])
         XCTAssertGreaterThan(try redAtMiddle(), 250)
-        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: wheel(-20)))
+        XCTAssertTrue(renderer.handleScroll(CGPoint(x: 50, y: 50), event: try wheel(-20)))
         drain()
         XCTAssertEqual(renderer.scrolling.offset(4).y, 20)
         XCTAssertLessThan(try redAtMiddle(), 5)

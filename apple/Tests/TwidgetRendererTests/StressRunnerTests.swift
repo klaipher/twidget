@@ -15,7 +15,7 @@ private final class StressFrameClock: NSObject {
         let gaps = zip(times.dropFirst(), times).map { $0.0 - $0.1 }.sorted()
         func percentile(_ fraction: Double) -> Any {
             guard !gaps.isEmpty else { return NSNull() }
-            return gaps[min(gaps.count - 1, Int(Double(gaps.count - 1) * fraction))]
+            return gaps[min(gaps.count - 1, Int(saturating: Double(gaps.count - 1) * fraction))]
         }
         return [
             "count": times.count, "p50": percentile(0.5), "p95": percentile(0.95),

@@ -2,10 +2,10 @@ import XCTest
 @testable import TwidgetRenderer
 
 final class CanvasStreamTests: XCTestCase {
-    private func foundation(_ json: String) -> [(Int, CanvasStream)] {
-        let message = try! JSONSerialization.jsonObject(with: json.data(using: .utf8)!) as! [String: Any]
-        return (message["ops"] as! [[String: Any]]).map { op in
-            ((op["id"] as! NSNumber).intValue, CanvasStream(commands: op["cmds"] as! [Any]))
+    private func foundation(_ json: String) throws -> [(Int, CanvasStream)] {
+        let message = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(json.data(using: .utf8))) as? [String: Any])
+        return try (try XCTUnwrap(message["ops"] as? [[String: Any]])).map { op in
+            ((try XCTUnwrap(op["id"] as? NSNumber)).intValue, CanvasStream(commands: try XCTUnwrap(op["cmds"] as? [Any])))
         }
     }
 
@@ -20,12 +20,12 @@ final class CanvasStreamTests: XCTestCase {
         }
     }
 
-    private func assertSame(_ json: String, file: StaticString = #file, line: UInt = #line) {
+    private func assertSame(_ json: String, file: StaticString = #file, line: UInt = #line) throws {
         guard let fast = CanvasStream.canvasOps(json: json) else {
             XCTFail("scanner rejected \(json.prefix(200))", file: file, line: line)
             return
         }
-        let slow = foundation(json)
+        let slow = try foundation(json)
         XCTAssertEqual(fast.count, slow.count, file: file, line: line)
         for (f, s) in zip(fast, slow) {
             XCTAssertEqual(f.id, s.0, file: file, line: line)
@@ -43,15 +43,15 @@ final class CanvasStreamTests: XCTestCase {
         }
     }
 
-    func testScannerMatchesFoundation() {
-        assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":8,"cmds":[["s","fillStyle","rgba(11,16,32,0.35)"],["c","fillRect",0,0,800,600],["s","fillStyle","hsl(0,90%,60%)"],["c","fillRect",250.63250558859318,564.146822753673,3,3]]}]}"#)
-        assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":3,"cmds":[["c","arc",1e2,-2.5E-3,0.000001,0,6.283185307179586,true],["c","ellipse",1,2,3,4,5,6,7,false],["c","setLineDash",[6,4.5,-0]],["s","fillStyle",{"g":12}],["c","fill",{"p":4},"evenodd"],["c","drawImage",{"n":9},1,2],["c","stroke",null]]}]}"#)
-        assertSame(##"{"type":"ops","ops":[{"op":"canvas","id":1,"cmds":[["r",640,480],["g",5,"linear",0,0,300,0],["gs",5,0.5,"#fff"],["pn",7,"M0 0L10 10"],["pc",7,"lineTo",3,4],["pc",7,"closePath"],["x","unknown",1],["c",5,1],["c","nosuchmethod",1,2],["s","globalCompositeOperation","lighter"]]},{"op":"canvas","id":2,"cmds":[]}]}"##)
-        assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":4,"cmds":[["c","fillRect",123456789012345678901234567890,0.1234567890123456789012345,1e308,-1e-320,1.7976931348623157e308]]}]}"#)
-        assertSame(" {\"type\" : \"ops\" ,\n \"ops\":[ {\"id\":2 , \"op\":\"canvas\", \"cmds\": [ [ \"c\" , \"save\" ] ] } ] } ")
+    func testScannerMatchesFoundation() throws {
+        try assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":8,"cmds":[["s","fillStyle","rgba(11,16,32,0.35)"],["c","fillRect",0,0,800,600],["s","fillStyle","hsl(0,90%,60%)"],["c","fillRect",250.63250558859318,564.146822753673,3,3]]}]}"#)
+        try assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":3,"cmds":[["c","arc",1e2,-2.5E-3,0.000001,0,6.283185307179586,true],["c","ellipse",1,2,3,4,5,6,7,false],["c","setLineDash",[6,4.5,-0]],["s","fillStyle",{"g":12}],["c","fill",{"p":4},"evenodd"],["c","drawImage",{"n":9},1,2],["c","stroke",null]]}]}"#)
+        try assertSame(##"{"type":"ops","ops":[{"op":"canvas","id":1,"cmds":[["r",640,480],["g",5,"linear",0,0,300,0],["gs",5,0.5,"#fff"],["pn",7,"M0 0L10 10"],["pc",7,"lineTo",3,4],["pc",7,"closePath"],["x","unknown",1],["c",5,1],["c","nosuchmethod",1,2],["s","globalCompositeOperation","lighter"]]},{"op":"canvas","id":2,"cmds":[]}]}"##)
+        try assertSame(#"{"type":"ops","ops":[{"op":"canvas","id":4,"cmds":[["c","fillRect",123456789012345678901234567890,0.1234567890123456789012345,1e308,-1e-320,1.7976931348623157e308]]}]}"#)
+        try assertSame(" {\"type\" : \"ops\" ,\n \"ops\":[ {\"id\":2 , \"op\":\"canvas\", \"cmds\": [ [ \"c\" , \"save\" ] ] } ] } ")
     }
 
-    func testScannerNumbersMatchStrtod() {
+    func testScannerNumbersMatchStrtod() throws {
         var seed: UInt64 = 0x9E3779B97F4A7C15
         func next() -> UInt64 {
             seed ^= seed << 13
@@ -73,7 +73,7 @@ final class CanvasStreamTests: XCTestCase {
                 XCTFail(text)
                 continue
             }
-            let expected = Double(text)!
+            let expected = try XCTUnwrap(Double(text))
             if expected.isNormal && abs(expected) < 1e300 && abs(expected) > 1e-300 {
                 XCTAssertLessThanOrEqual(abs(v - expected), abs(expected) * 4e-16, text)
             } else {
@@ -106,7 +106,7 @@ final class CanvasStreamTests: XCTestCase {
         var seed: UInt64 = 42
         func next() -> Int {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            return Int(seed >> 33)
+            return Int(clamping: seed >> 33)
         }
         let alphabet = Array("{}[],:\"0123456789.eE-+ \\tnullfasecgsrpn".utf8)
         for _ in 0..<20000 {
@@ -133,13 +133,13 @@ final class CanvasStreamTests: XCTestCase {
         }
     }
 
-    func testTypedStreamDrawsLikeCommands() {
+    func testTypedStreamDrawsLikeCommands() throws {
         let commands: [Any] = [["s", "fillStyle", "#3366cc"], ["c", "fillRect", 10, 10, 50, 30], ["c", "beginPath"], ["c", "arc", 60, 60, 20, 0, 6.283185307179586], ["s", "fillStyle", "rgba(255,0,0,0.5)"], ["c", "fill"]]
         let a = WidgetCanvas(width: 100, height: 100, allowance: { WidgetCanvas.maxPixels })
         a.run(commands)
-        let json = "{\"type\":\"ops\",\"ops\":[{\"op\":\"canvas\",\"id\":1,\"cmds\":" + String(data: try! JSONSerialization.data(withJSONObject: commands), encoding: .utf8)! + "}]}"
+        let json = try "{\"type\":\"ops\",\"ops\":[{\"op\":\"canvas\",\"id\":1,\"cmds\":" + String(decoding: JSONSerialization.data(withJSONObject: commands), as: UTF8.self) + "}]}"
         let b = WidgetCanvas(width: 100, height: 100, allowance: { WidgetCanvas.maxPixels })
-        b.execute(CanvasStream.canvasOps(json: json)!.first!.stream)
+        b.execute(try XCTUnwrap(try XCTUnwrap(CanvasStream.canvasOps(json: json)).first).stream)
         XCTAssertEqual(a.pixels(x: 0, y: 0, w: 100, h: 100), b.pixels(x: 0, y: 0, w: 100, h: 100))
     }
 }

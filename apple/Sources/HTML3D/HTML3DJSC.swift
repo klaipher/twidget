@@ -3,8 +3,10 @@ import JavaScriptCore
 import Twidget3D
 
 extension HTML3DSession {
-    func install(in context: JSContext) -> JSValue {
-        let native = JSValue(newObjectIn: context)!
+    func install(in context: JSContext) -> JSValue? {
+        guard let native = JSValue(newObjectIn: context) else {
+            return nil
+        }
         native.setObject(isSupported, forKeyedSubscript: "supported" as NSString)
         let size: @convention(block) () -> [Double] = { [weak self] in
             return self?.viewportInfo() ?? [0, 0, 2]

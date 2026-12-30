@@ -24,7 +24,7 @@ final class DocumentQueryTests: XCTestCase {
         let start = CACurrentMediaTime()
         for _ in 0..<iterations { block() }
         let us = (CACurrentMediaTime() - start) / Double(iterations) * 1_000_000
-        print("BENCH \(label): \(Int(us)) us")
+        print("BENCH \(label): \(Int(saturating: us)) us")
     }
 
     func testBenchDocumentQueries() throws {

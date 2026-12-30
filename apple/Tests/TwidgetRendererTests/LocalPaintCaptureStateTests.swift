@@ -14,7 +14,7 @@ final class LocalPaintCaptureStateTests: XCTestCase {
     }
 
     func testRejectedPaintPreservesFollowingCaptureAndRaster() throws {
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))

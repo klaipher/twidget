@@ -12,9 +12,9 @@ final class CanvasOrderTests: XCTestCase {
         }
     }
 
-    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) {
-        let data = try! JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
-        renderer.send(String(data: data, encoding: .utf8)!)
+    private func send(_ renderer: LiteHTMLWidgetRenderer, _ ops: [[String: Any]]) throws {
+        let data = try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops])
+        renderer.send(try XCTUnwrap(String(data: data, encoding: .utf8)))
     }
 
     func testDrawImageOfACanvasDrawnLaterInTheBatchDrawsIt() throws {
@@ -27,7 +27,7 @@ final class CanvasOrderTests: XCTestCase {
         renderer.view.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
         window.contentView?.addSubview(renderer.view)
         renderer.load()
-        send(renderer, [
+        try send(renderer, [
             ["op": "el", "id": 1, "tag": "html", "attrs": [], "adopt": "html"],
             ["op": "el", "id": 3, "tag": "body", "attrs": [], "adopt": "body"],
             ["op": "style", "id": 3, "name": "margin", "value": "0"],
@@ -41,7 +41,7 @@ final class CanvasOrderTests: XCTestCase {
         let image = try XCTUnwrap(renderer.snapshot())
         let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
         let scale = CGFloat(pixels.pixelsWide) / image.size.width
-        let color = try XCTUnwrap(pixels.colorAt(x: Int(20 * scale), y: Int(20 * scale))?.usingColorSpace(.sRGB))
+        let color = try XCTUnwrap(pixels.colorAt(x: Int(saturating: 20 * scale), y: Int(saturating: 20 * scale))?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(color.alphaComponent, 0.9)
         XCTAssertGreaterThan(color.redComponent - max(color.greenComponent, color.blueComponent), 0.6)
     }
@@ -68,7 +68,7 @@ final class CanvasOrderTests: XCTestCase {
         let image = try XCTUnwrap(renderer.snapshot())
         let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
         let scale = CGFloat(pixels.pixelsWide) / image.size.width
-        let color = try XCTUnwrap(pixels.colorAt(x: Int(30 * scale), y: Int(30 * scale))?.usingColorSpace(.sRGB))
+        let color = try XCTUnwrap(pixels.colorAt(x: Int(saturating: 30 * scale), y: Int(saturating: 30 * scale))?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(color.alphaComponent, 0.9)
         XCTAssertGreaterThan(color.greenComponent - max(color.redComponent, color.blueComponent), 0.5)
     }

@@ -413,10 +413,7 @@ final class WidgetDOM {
             return
         }
         let key = ObjectIdentifier(node)
-        if patchLog.attributes[key] == nil {
-            patchLog.attributes[key] = (node, [])
-        }
-        patchLog.attributes[key]!.names.insert(name)
+        patchLog.attributes[key, default: (node, [])].names.insert(name)
     }
 
     private func notePatch(_ kind: String, _ id: Int, _ op: WidgetOp) {
@@ -1020,7 +1017,9 @@ final class WidgetDOM {
 
     private func write(_ node: WidgetNode, into out: inout [UInt8], theme: String, overrides: [Int: [(String, String)]], canvasSource: (WidgetNode) -> String?) {
         if node.isText {
-            if node.cacheEpoch != epoch || node.cache == nil {
+            if node.cacheEpoch == epoch, let cache = node.cache {
+                out.append(contentsOf: cache)
+            } else {
                 var bytes: [UInt8] = []
                 if let parent = node.parent, parent.tag == "style" {
                     bytes.append(contentsOf: Array(CSSTheme.resolve(node.text, theme: theme).replacingOccurrences(of: "</", with: "<\\/").utf8))
@@ -1029,8 +1028,8 @@ final class WidgetDOM {
                 }
                 node.cache = bytes
                 node.cacheEpoch = epoch
+                out.append(contentsOf: bytes)
             }
-            out.append(contentsOf: node.cache!)
             return
         }
         if !WidgetNames.isTag(node.tag) {

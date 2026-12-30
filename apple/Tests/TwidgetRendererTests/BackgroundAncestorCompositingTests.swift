@@ -4,7 +4,7 @@ import LiteHTML
 @testable import TwidgetRenderer
 
 final class BackgroundAncestorCompositingTests: XCTestCase {
-    private func scene(parentFrames: String = "from{background-color:#123}to{background-color:#f90}", childStyle: String = "", parentStyle: String = "") -> (WidgetDOM, LHDocument, WidgetAnimator, WidgetCompositor, CALayer) {
+    private func scene(parentFrames: String = "from{background-color:#123}to{background-color:#f90}", childStyle: String = "", parentStyle: String = "") throws -> (WidgetDOM, LHDocument, WidgetAnimator, WidgetCompositor, CALayer) {
         let dom = WidgetDOM()
         dom.apply(["op": "el", "id": 1, "tag": "html", "adopt": "html"])
         dom.apply(["op": "el", "id": 2, "tag": "head", "adopt": "head"])
@@ -29,12 +29,12 @@ final class BackgroundAncestorCompositingTests: XCTestCase {
         host.bounds = CGRect(x: 0, y: 0, width: 180, height: 180)
         host.isGeometryFlipped = true
         let compositor = WidgetCompositor(host: host)
-        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: 2, space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: 2, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)))
         return (dom, document, animator, compositor, host)
     }
 
-    func testColorAnimationAllowsIndependentChildMotion() {
-        let (_, _, animator, compositor, host) = scene()
+    func testColorAnimationAllowsIndependentChildMotion() throws {
+        let (_, _, animator, compositor, host) = try scene()
         XCTAssertEqual(compositor.ids, [11])
         compositor.drive(animator: animator, now: 0, mediaOffset: 0, enabled: true)
         XCTAssertEqual(compositor.drivenIDs, [11])
@@ -44,23 +44,23 @@ final class BackgroundAncestorCompositingTests: XCTestCase {
         XCTAssertFalse(host.sublayers?.isEmpty ?? true)
     }
 
-    func testInheritedBackgroundAndBackdropKeepSoftwareFallback() {
+    func testInheritedBackgroundAndBackdropKeepSoftwareFallback() throws {
         for style in ["background-color:inherit", "background:inherit", "background-color:var(--missing,inherit)", "backdrop-filter:blur(2px)"] {
-            let (_, _, _, compositor, host) = scene(childStyle: style)
+            let (_, _, _, compositor, host) = try scene(childStyle: style)
             XCTAssertTrue(compositor.ids.isEmpty, style)
             XCTAssertTrue(host.sublayers?.isEmpty ?? true, style)
         }
     }
 
-    func testInheritedTextOrGeometryChangesKeepSoftwareFallback() {
+    func testInheritedTextOrGeometryChangesKeepSoftwareFallback() throws {
         for frames in ["from{color:#123}to{color:#f90}", "from{height:100px}to{height:120px}", "from{background-color:#123;opacity:.5}to{background-color:#f90;opacity:1}"] {
-            let (_, _, _, compositor, host) = scene(parentFrames: frames)
+            let (_, _, _, compositor, host) = try scene(parentFrames: frames)
             XCTAssertTrue(compositor.ids.isEmpty, frames)
             XCTAssertTrue(host.sublayers?.isEmpty ?? true, frames)
         }
     }
     func testNativeChildOverAnimatedBackgroundMatchesSoftwarePixels() throws {
-        let (dom, _, animator, compositor, host) = scene()
+        let (dom, _, animator, compositor, host) = try scene()
         XCTAssertEqual(compositor.ids, [11])
         for scale: CGFloat in [1, 2] {
             for step in 0...4 {
@@ -71,9 +71,9 @@ final class BackgroundAncestorCompositingTests: XCTestCase {
                 let rect = CGRect(x: 0, y: 0, width: 180, height: 180)
                 let expectedImage = try XCTUnwrap(document.copyImage(maxWidth: 180, rect: rect, scale: scale))
                 let baseImage = try XCTUnwrap(document.copyImage(maxWidth: 180, rect: rect, scale: scale, excluding: ["11"], attribute: WidgetDOM.idAttribute))
-                func pixels(_ image: CGImage, overlay: Bool) -> [UInt8] {
-                    let width = Int(180 * scale)
-                    let context = CGContext(data: nil, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                func pixels(_ image: CGImage, overlay: Bool) throws -> [UInt8] {
+                    let width = Int(saturating: 180 * scale)
+                    let context = try XCTUnwrap(CGContext(data: nil, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                     context.scaleBy(x: scale, y: scale)
                     context.draw(image, in: rect)
                     if overlay {
@@ -81,9 +81,9 @@ final class BackgroundAncestorCompositingTests: XCTestCase {
                         context.scaleBy(x: 1, y: -1)
                         host.render(in: context)
                     }
-                    return Array(UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: width * width * 4))
+                    return Array(UnsafeBufferPointer(start: try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), count: width * width * 4))
                 }
-                let expected = pixels(expectedImage, overlay: false), actual = pixels(baseImage, overlay: true)
+                let expected = try pixels(expectedImage, overlay: false), actual = try pixels(baseImage, overlay: true)
                 let maximum = zip(expected, actual).map { abs(Int($0) - Int($1)) }.max() ?? 0
                 XCTAssertLessThanOrEqual(maximum, 1, "step=\(step) scale=\(scale)")
             }

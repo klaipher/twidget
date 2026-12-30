@@ -154,8 +154,8 @@ final class WidgetTextSelection {
             if to <= from {
                 continue
             }
-            let minX = fragment.x(forCharacterIndex: UInt(from))
-            let maxX = fragment.x(forCharacterIndex: UInt(to))
+            let minX = fragment.x(forCharacterIndex: UInt(clamping: from))
+            let maxX = fragment.x(forCharacterIndex: UInt(clamping: to))
             let rect = CGRect(x: minX, y: fragment.frame.minY, width: maxX - minX, height: fragment.frame.height)
             if let previous = rects.last, abs(previous.midY - rect.midY) < 2, rect.minX > previous.maxX {
                 rects[rects.count - 1].size.width = rect.minX - previous.minX

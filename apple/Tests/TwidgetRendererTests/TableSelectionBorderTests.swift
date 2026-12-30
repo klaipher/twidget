@@ -57,20 +57,24 @@ final class TableSelectionBorderTests: XCTestCase {
         XCTAssertFalse(borders.isEmpty)
         for selection in selections {
             executor.async {
-                let target = renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection }!
-                let id = renderer.dom.publicId(target)
-                renderer.noteUserInput()
-                renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
+                do {
+                    let target = try XCTUnwrap(renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection })
+                    let id = renderer.dom.publicId(target)
+                    renderer.noteUserInput()
+                    renderer.onMessage?("{\"type\":\"event\",\"trusted\":true,\"ev\":{\"type\":\"click\",\"targetId\":\(id),\"bubbles\":true}}")
+                } catch {
+                    XCTFail("\(error)")
+                }
             }
             pump(0.8)
             XCTAssertNil(host.diagnostics.dead)
-            queue.sync {
-                let target = renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection }!
+            try queue.sync {
+                let target = try XCTUnwrap(renderer.dom.nodes.values.first { $0.tag == "td" && $0.attribute(attribute) == selection })
                 XCTAssertTrue(target.attribute("class")?.split(separator: " ").contains("sel") == true || target.declarations.contains { $0.name == "background-color" && !$0.value.isEmpty })
             }
             let selected = try image()
             for point in borders {
-                let x = Int(point.x * 2), y = Int(point.y * 2)
+                let x = Int(saturating: point.x * 2), y = Int(saturating: point.y * 2)
                 let before = try XCTUnwrap(reference.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
                 if before.alphaComponent < 0.99 || max(before.redComponent, before.greenComponent, before.blueComponent) > 0.8 { continue }
                 let after = try XCTUnwrap(selected.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))

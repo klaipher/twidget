@@ -39,7 +39,7 @@ final class DenseOverlapCompositingTests: XCTestCase {
         host.bounds = rect
         host.isGeometryFlipped = true
         let compositor = WidgetCompositor(host: host)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: 2, space: space)
         XCTAssertEqual(compositor.ids.count, 192)
         XCTAssertEqual(compositor.overlapIDs.count, 64)
@@ -50,8 +50,8 @@ final class DenseOverlapCompositingTests: XCTestCase {
             reference.layout(maxWidth: 480, preferredWidth: 480)
             let expectedImage = try XCTUnwrap(reference.copyImage(maxWidth: 480, rect: rect, scale: 2))
             let baseImage = try XCTUnwrap(reference.copyImage(maxWidth: 480, rect: rect, scale: 2, excluding: Set(compositor.ids.map(String.init)), attribute: WidgetDOM.idAttribute))
-            func pixels(_ image: CGImage, overlay: Bool) -> [UInt8] {
-                let ctx = CGContext(data: nil, width: 960, height: 3360, bitsPerComponent: 8, bytesPerRow: 960 * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func pixels(_ image: CGImage, overlay: Bool) throws -> [UInt8] {
+                let ctx = try XCTUnwrap(CGContext(data: nil, width: 960, height: 3360, bitsPerComponent: 8, bytesPerRow: 960 * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                 ctx.scaleBy(x: 2, y: 2)
                 ctx.draw(image, in: rect)
                 if overlay {
@@ -59,19 +59,19 @@ final class DenseOverlapCompositingTests: XCTestCase {
                     ctx.scaleBy(x: 1, y: -1)
                     host.render(in: ctx)
                 }
-                return Array(UnsafeBufferPointer(start: ctx.data!.assumingMemoryBound(to: UInt8.self), count: 960 * 3360 * 4))
+                return Array(UnsafeBufferPointer(start: try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self), count: 960 * 3360 * 4))
             }
-            let expected = pixels(expectedImage, overlay: false), actual = pixels(baseImage, overlay: true)
+            let expected = try pixels(expectedImage, overlay: false), actual = try pixels(baseImage, overlay: true)
             let changed = zip(expected, actual).filter { abs(Int($0) - Int($1)) > 24 }.count
             XCTAssertLessThan(Double(changed) / Double(expected.count), 0.005, "time=\(time)")
         }
     }
 
-    func testOverlapAdmissionRemainsWithinLayerBudget() {
+    func testOverlapAdmissionRemainsWithinLayerBudget() throws {
         let (dom, document, animator, declarations) = scene(96)
         let host = CALayer()
         let compositor = WidgetCompositor(host: host)
-        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: 2, space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: 2, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)))
         XCTAssertLessThanOrEqual(compositor.ids.count, WidgetCompositor.maxLayers)
         for i in 0..<96 where compositor.ids.contains(12 + i * 4) {
             XCTAssertTrue(compositor.ids.contains(11 + i * 4))

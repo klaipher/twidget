@@ -49,8 +49,8 @@ final class WidgetStableGeometryTests: XCTestCase {
         let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
         let scale = CGFloat(bitmap.pixelsWide) / image.size.width
         var count = 0
-        for y in Int(floor(rect.minY * scale))..<Int(ceil(rect.maxY * scale)) {
-            for x in Int(floor(rect.minX * scale))..<Int(ceil(rect.maxX * scale)) {
+        for y in Int(saturating: floor(rect.minY * scale))..<Int(saturating: ceil(rect.maxY * scale)) {
+            for x in Int(saturating: floor(rect.minX * scale))..<Int(saturating: ceil(rect.maxX * scale)) {
                 if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.greenComponent > 0.55, color.redComponent < 0.45, color.blueComponent < 0.65 {
                     count += 1
                 }
@@ -63,7 +63,7 @@ final class WidgetStableGeometryTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["TW_STABLE_GEOMETRY_OUTPUT"] else { return }
         let image = try XCTUnwrap(renderer.snapshot())
         let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-        let context = try XCTUnwrap(CGContext(data: nil, width: bitmap.pixelsWide, height: bitmap.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(CGContext(data: nil, width: bitmap.pixelsWide, height: bitmap.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let rect = CGRect(x: 0, y: 0, width: CGFloat(bitmap.pixelsWide), height: CGFloat(bitmap.pixelsHigh))
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(rect)
@@ -99,7 +99,7 @@ final class WidgetStableGeometryTests: XCTestCase {
                 XCTAssertEqual(box.height, 20, accuracy: 0.1)
                 XCTAssertEqual(WidgetDOM.textContent(try node(renderer, ["id": "pc"])), turn % 2 == 0 ? "40%" : "30%")
                 if turn % 2 == 0 {
-                    XCTAssertGreaterThanOrEqual(try greenPixels(renderer, rect: box), Int(Double(referencePixels) * 0.8))
+                    XCTAssertGreaterThanOrEqual(try greenPixels(renderer, rect: box), Int(saturating: Double(referencePixels) * 0.8))
                 }
             }
             for category in ["docs", "all", "clothes", "all", "gear", "all", "docs", "all"] {
@@ -113,7 +113,7 @@ final class WidgetStableGeometryTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(items.minX, 0)
                 XCTAssertFalse(renderer.animatedElementIDs.contains(renderer.dom.publicId(try node(renderer, ["id": "items"]))))
             }
-            try capture(renderer, name: "packing-\(Int(width))-checked-and-tabs")
+            try capture(renderer, name: "packing-\(Int(saturating: width))-checked-and-tabs")
             XCTAssertNil(host.diagnostics.dead)
         }
     }
@@ -153,7 +153,7 @@ final class WidgetStableGeometryTests: XCTestCase {
             let revealedContent = document.bounds(matching: "[data-row='0'] .rvi")
             XCTAssertGreaterThan(reveal.height, 20)
             XCTAssertGreaterThanOrEqual(reveal.height + 0.1, revealedContent.height)
-            try capture(renderer, name: "phrasebook-\(Int(width))-reveal-and-tabs")
+            try capture(renderer, name: "phrasebook-\(Int(saturating: width))-reveal-and-tabs")
             XCTAssertNil(host.diagnostics.dead)
         }
     }

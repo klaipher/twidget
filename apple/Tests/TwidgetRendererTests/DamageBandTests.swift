@@ -34,26 +34,26 @@ final class DamageBandTests: XCTestCase {
         """
     }
 
-    private func pixels(_ image: CGImage) -> [UInt8] {
+    private func pixels(_ image: CGImage) throws -> [UInt8] {
         let w = image.width, h = image.height
         var data = [UInt8](repeating: 0, count: w * h * 4)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        data.withUnsafeMutableBytes { buffer in
-            let ctx = unsafe CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        try data.withUnsafeMutableBytes { buffer in
+            let ctx = unsafe try XCTUnwrap(CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         return data
     }
 
-    func testGrowingRoundedBarsAcrossTileBoundaryRepaintExactly() {
-        XCTAssertEqual(repaintFailures(radius: "4px 4px 0 0", tallest: 110), [])
+    func testGrowingRoundedBarsAcrossTileBoundaryRepaintExactly() throws {
+        XCTAssertEqual(try repaintFailures(radius: "4px 4px 0 0", tallest: 110), [])
     }
 
-    func testSquareBarsInRoundedColumnsRepaintExactly() {
-        XCTAssertEqual(repaintFailures(radius: "0", tallest: 140), [])
+    func testSquareBarsInRoundedColumnsRepaintExactly() throws {
+        XCTAssertEqual(try repaintFailures(radius: "0", tallest: 140), [])
     }
 
-    private func repaintFailures(radius: String, tallest: Double) -> [String] {
+    private func repaintFailures(radius: String, tallest: Double) throws -> [String] {
         var seed: UInt64 = 0x5eed
         func next() -> Double {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
@@ -66,11 +66,11 @@ final class DamageBandTests: XCTestCase {
         let size = previous.layout(maxWidth: width, preferredWidth: width)
         let rect = CGRect(x: 0, y: 0, width: width, height: ceil(size.height))
         var previousList = previous.displayList(maxWidth: width, scale: scale)
-        var canvas = previous.copyImage(maxWidth: width, rect: rect, scale: scale)!
+        var canvas = try XCTUnwrap(previous.copyImage(maxWidth: width, rect: rect, scale: scale))
         var failures: [String] = []
         for step in 0..<240 {
             for i in bars.indices {
-                let mode = Int(next() * 6)
+                let mode = Int(exactly: (next() * 6).rounded(.down)) ?? 5
                 switch mode {
                 case 0:
                     bars[i].height = max(0, bars[i].height + (next() - 0.5) * 6)
@@ -96,10 +96,10 @@ final class DamageBandTests: XCTestCase {
             let rects = list.changedRects(since: previousList).map { $0.rectValue }
             var partial = canvas
             for dirty in rects {
-                partial = document.copyImage(maxWidth: width, rect: rect, scale: scale, base: partial, dirty: dirty.insetBy(dx: -1, dy: -1))!
+                partial = try XCTUnwrap(document.copyImage(maxWidth: width, rect: rect, scale: scale, base: partial, dirty: dirty.insetBy(dx: -1, dy: -1)))
             }
-            let fresh = document.copyImage(maxWidth: width, rect: rect, scale: scale)!
-            let a = pixels(partial), b = pixels(fresh)
+            let fresh = try XCTUnwrap(document.copyImage(maxWidth: width, rect: rect, scale: scale))
+            let a = try pixels(partial), b = try pixels(fresh)
             if a.count == b.count {
                 var worst = 0, at = 0
                 for k in 0..<a.count {

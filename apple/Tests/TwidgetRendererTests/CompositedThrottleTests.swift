@@ -4,7 +4,7 @@ import WidgetSandboxProtocol
 @testable import TwidgetRenderer
 
 final class CompositedThrottleTests: XCTestCase {
-    func testFirstScriptedTransformPromotesWithoutSoftwareWarmupFrames() {
+    func testFirstScriptedTransformPromotesWithoutSoftwareWarmupFrames() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 160), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -12,7 +12,7 @@ final class CompositedThrottleTests: XCTestCase {
         defer { window.orderOut(nil) }
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 240)
         defer { renderer.destroy() }
-        renderer.view.frame = window.contentView!.bounds
+        renderer.view.frame = try XCTUnwrap(window.contentView).bounds
         window.contentView?.addSubview(renderer.view)
         renderer.load()
         renderer.send(ops: [
@@ -69,7 +69,7 @@ final class CompositedThrottleTests: XCTestCase {
         defer { window.orderOut(nil) }
         let renderer = LiteHTMLWidgetRenderer(theme: "light", width: 240)
         defer { renderer.destroy() }
-        renderer.view.frame = window.contentView!.bounds
+        renderer.view.frame = try XCTUnwrap(window.contentView).bounds
         window.contentView?.addSubview(renderer.view)
         renderer.load()
         renderer.send(ops: [
@@ -99,7 +99,7 @@ final class CompositedThrottleTests: XCTestCase {
         let image = try XCTUnwrap(renderer.snapshot())
         let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
         let scale = CGFloat(pixels.pixelsWide) / image.size.width
-        let expanded = try XCTUnwrap(pixels.colorAt(x: Int(35 * scale), y: Int(10 * scale))?.usingColorSpace(.sRGB))
+        let expanded = try XCTUnwrap(pixels.colorAt(x: Int(saturating: 35 * scale), y: Int(saturating: 10 * scale))?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(expanded.redComponent, 0.9)
         XCTAssertLessThan(expanded.greenComponent, 0.3)
     }
@@ -121,9 +121,9 @@ final class CompositedThrottleTests: XCTestCase {
                     renderer.send(ops: ops.map(WidgetOp.init))
                 } else if format == 1 {
                     let data = try JSONSerialization.data(withJSONObject: ops)
-                    renderer.send("{\"type\":\"ops\",\"ops\":" + String(data: data, encoding: .utf8)! + "}")
+                    try renderer.send("{\"type\":\"ops\",\"ops\":" + XCTUnwrap(String(data: data, encoding: .utf8)) + "}")
                 } else {
-                    renderer.send(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops], options: .sortedKeys), encoding: .utf8)!)
+                    renderer.send(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: ["type": "ops", "ops": ops], options: .sortedKeys), encoding: .utf8)))
                 }
                 while !scheduled.isEmpty { scheduled.removeFirst()() }
             }
@@ -149,7 +149,7 @@ final class CompositedThrottleTests: XCTestCase {
             let image = try XCTUnwrap(renderer.snapshot())
             let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
             let scale = CGFloat(pixels.pixelsWide) / image.size.width
-            let moved = try XCTUnwrap(pixels.colorAt(x: Int(115 * scale), y: Int(25 * scale))?.usingColorSpace(.sRGB))
+            let moved = try XCTUnwrap(pixels.colorAt(x: Int(saturating: 115 * scale), y: Int(saturating: 25 * scale))?.usingColorSpace(.sRGB))
             XCTAssertGreaterThan(moved.redComponent, 0.9)
             XCTAssertLessThan(moved.greenComponent, 0.3)
             let costly: [[String: Any]]

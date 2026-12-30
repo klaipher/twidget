@@ -29,7 +29,7 @@ final class LayerShadowTests: XCTestCase {
             }
             if let image = document.copyImage(maxWidth: 300, rect: layer.bounds, scale: layer.contentsScale), let data = image.dataProvider?.data {
                 var bytes = Data()
-                let pointer = CFDataGetBytePtr(data)!
+                guard let pointer = CFDataGetBytePtr(data) else { return XCTFail("the picture has no bytes") }
                 for y in 0..<image.height {
                     bytes.append(pointer.advanced(by: y * image.bytesPerRow), count: image.width * 4)
                 }

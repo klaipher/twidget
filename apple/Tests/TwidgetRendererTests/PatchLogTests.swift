@@ -27,7 +27,7 @@ final class PatchLogTests: XCTestCase {
         dom.apply(["op": "css", "id": 4, "text": ".up{color:green}.down{color:red}.hot{background:#fee}td{padding:1px}"])
         var parents = [3]
         for _ in 0..<24 {
-            let tag = PatchLogTests.tags[Int(random.next() % UInt64(PatchLogTests.tags.count))]
+            let tag = PatchLogTests.tags[Int(clamping: random.next() % UInt64(clamping: PatchLogTests.tags.count))]
             let id = next
             next += 1
             var attrs: [[Any]] = []
@@ -41,11 +41,11 @@ final class PatchLogTests: XCTestCase {
                 attrs.append(["title", "t"])
             }
             dom.apply(["op": "el", "id": id, "tag": tag, "attrs": attrs])
-            dom.apply(["op": "ins", "id": id, "parent": parents[Int(random.next() % UInt64(parents.count))]])
+            dom.apply(["op": "ins", "id": id, "parent": parents[Int(clamping: random.next() % UInt64(clamping: parents.count))]])
             if tag != "br" && random.next() % 4 != 0 {
                 let text = next
                 next += 1
-                dom.apply(["op": "text", "id": text, "data": PatchLogTests.words[Int(random.next() % 3)]])
+                dom.apply(["op": "text", "id": text, "data": PatchLogTests.words[Int(clamping: random.next() % 3)]])
                 dom.apply(["op": "ins", "id": text, "parent": id])
             }
             if random.next() % 3 == 0 {
@@ -56,8 +56,8 @@ final class PatchLogTests: XCTestCase {
 
     private func randomOp(_ dom: WidgetDOM, random: inout PatchRandom, next: inout Int) -> [[String: Any]] {
         let ids = Array(5..<next)
-        let target = ids[Int(random.next() % UInt64(ids.count))]
-        let word = PatchLogTests.words[Int(random.next() % UInt64(PatchLogTests.words.count))]
+        let target = ids[Int(clamping: random.next() % UInt64(clamping: ids.count))]
+        let word = PatchLogTests.words[Int(clamping: random.next() % UInt64(clamping: PatchLogTests.words.count))]
         switch random.next() % 20 {
         case 0...7:
             let text = next
@@ -71,17 +71,17 @@ final class PatchLogTests: XCTestCase {
         case 8, 9:
             return [["op": "data", "id": target, "data": word]]
         case 10...14:
-            return [["op": "attr", "id": target, "name": random.next() % 5 == 0 ? "CLASS" : "class", "value": PatchLogTests.classes[Int(random.next() % UInt64(PatchLogTests.classes.count))]]]
+            return [["op": "attr", "id": target, "name": random.next() % 5 == 0 ? "CLASS" : "class", "value": PatchLogTests.classes[Int(clamping: random.next() % UInt64(clamping: PatchLogTests.classes.count))]]]
         case 15, 16:
             return [["op": "style", "id": target, "name": random.next() % 2 == 0 ? "color" : "background-color", "value": random.next() % 4 == 0 ? "" : "#a0a"]]
         case 17:
-            return [["op": "attr", "id": target, "name": "style", "value": PatchLogTests.styles[Int(random.next() % UInt64(PatchLogTests.styles.count))]]]
+            return [["op": "attr", "id": target, "name": "style", "value": PatchLogTests.styles[Int(clamping: random.next() % UInt64(clamping: PatchLogTests.styles.count))]]]
         case 18:
             return [["op": "attr", "id": target, "name": random.next() % 2 == 0 ? "title" : "data-x", "value": word]]
         case 19 where random.next() % 2 == 0:
             return [random.next() % 2 == 0 ? ["op": "rattr", "id": target, "name": "class"] : ["op": "rm", "id": target]]
         default:
-            let other = ids[Int(random.next() % UInt64(ids.count))]
+            let other = ids[Int(clamping: random.next() % UInt64(clamping: ids.count))]
             return [["op": "ins", "id": target, "parent": other]]
         }
     }
@@ -98,7 +98,7 @@ final class PatchLogTests: XCTestCase {
             document.layout(maxWidth: 240, preferredWidth: 240)
             dom.resetPatchLog()
             for step in 0..<20 {
-                for _ in 0..<(1 + Int(random.next() % 3)) {
+                for _ in 0..<(1 + Int(clamping: random.next() % 3)) {
                     for op in randomOp(dom, random: &random, next: &next) {
                         dom.apply(op)
                     }

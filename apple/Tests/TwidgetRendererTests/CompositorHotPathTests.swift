@@ -9,7 +9,7 @@ final class CompositorHotPathTests: XCTestCase {
             return state >> 33
         }
         mutating func below(_ n: Int) -> Int {
-            return Int(next() % UInt64(max(n, 1)))
+            return Int(clamping: next() % UInt64(clamping: max(n, 1)))
         }
     }
 

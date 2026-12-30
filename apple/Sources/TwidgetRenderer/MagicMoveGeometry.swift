@@ -380,13 +380,17 @@ public struct MagicMoveFill: Equatable, Sendable {
     public let to: [CGFloat]
     public let fade: MagicMoveFade
 
-    static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let space = CGColorSpace.widgetSRGB
 
     public init?(from: [CGFloat]?, to: [CGFloat]?, fade: MagicMoveFade = .fadeIn) {
-        guard from != nil || to != nil else {
+        let start: [CGFloat]
+        if let from = from {
+            start = from
+        } else if let to = to {
+            start = [to[0], to[1], to[2], 0]
+        } else {
             return nil
         }
-        let start = from ?? to.map { [$0[0], $0[1], $0[2], 0] }!
         let end = to ?? [start[0], start[1], start[2], 0]
         self.from = start
         self.to = end

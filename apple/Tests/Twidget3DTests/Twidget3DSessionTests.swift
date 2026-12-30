@@ -45,18 +45,18 @@ final class Twidget3DSessionTests: XCTestCase {
         f[o + HTML3DLayout.recordParams + 3] = 1
     }
 
-    private func submit(_ session: HTML3DSession, _ f: [Float]) {
-        f.withUnsafeBytes { session.submit(data: HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), count: f.count) }
+    private func submit(_ session: HTML3DSession, _ f: [Float]) throws {
+        try f.withUnsafeBytes { session.submit(data: HTML3DArray(pointer: try XCTUnwrap($0.baseAddress), length: $0.count, kind: .float32), count: f.count) }
     }
 
     @discardableResult
-    private func define(_ session: HTML3DSession, id: Int, positions: [Float], index: [UInt16]? = nil, normals: [Float]? = nil) -> Bool {
-        return positions.withUnsafeBytes { p in
-            let positionArray = HTML3DArray(pointer: p.baseAddress!, length: p.count, kind: .float32)
-            let normalArray = normals.map { n in n.withUnsafeBytes { HTML3DArray(pointer: UnsafeRawPointer($0.baseAddress!), length: $0.count, kind: .float32) } }
+    private func define(_ session: HTML3DSession, id: Int, positions: [Float], index: [UInt16]? = nil, normals: [Float]? = nil) throws -> Bool {
+        return try positions.withUnsafeBytes { p in
+            let positionArray = HTML3DArray(pointer: try XCTUnwrap(p.baseAddress), length: p.count, kind: .float32)
+            let normalArray = try normals.map { n in try n.withUnsafeBytes { HTML3DArray(pointer: UnsafeRawPointer(try XCTUnwrap($0.baseAddress)), length: $0.count, kind: .float32) } }
             if let index = index {
-                return index.withUnsafeBytes { i in
-                    session.defineGeometry(id: id, positions: positionArray, normals: normalArray, colors: nil, colorSize: 0, index: HTML3DArray(pointer: i.baseAddress!, length: i.count, kind: .uint16))
+                return try index.withUnsafeBytes { i in
+                    session.defineGeometry(id: id, positions: positionArray, normals: normalArray, colors: nil, colorSize: 0, index: HTML3DArray(pointer: try XCTUnwrap(i.baseAddress), length: i.count, kind: .uint16))
                 }
             }
             return session.defineGeometry(id: id, positions: positionArray, normals: normalArray, colors: nil, colorSize: 0, index: nil)
@@ -72,7 +72,7 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testClearColorFillsTheTarget() throws {
         let session = HTML3DSession()
-        submit(session, header(clear: SIMD4(1, 0, 0, 1)))
+        try submit(session, header(clear: SIMD4(1, 0, 0, 1)))
         let pixels = try XCTUnwrap(session.renderOffscreen(width: size, height: size))
         let center = pixel(pixels, x: size / 2, y: size / 2)
         XCTAssertEqual(center.r, 255)
@@ -82,52 +82,52 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testDrawsAValidatedTriangle() throws {
         let session = HTML3DSession()
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
         var f = header(records: 1)
         record(&f, 0, geometry: 1, count: 3)
-        submit(session, f)
+        try submit(session, f)
         let pixels = try XCTUnwrap(session.renderOffscreen(width: size, height: size))
         let center = pixel(pixels, x: size / 2, y: size / 2)
         XCTAssertEqual(center.g, 255)
         XCTAssertEqual(center.r, 0)
     }
 
-    func testRejectsIndicesBeyondTheVertexCount() {
+    func testRejectsIndicesBeyondTheVertexCount() throws {
         let session = HTML3DSession()
-        XCTAssertFalse(define(session, id: 1, positions: fullTriangle, index: [0, 1, 3]))
-        XCTAssertFalse(define(session, id: 2, positions: fullTriangle, index: [0, 1, 65535]))
-        XCTAssertTrue(define(session, id: 3, positions: fullTriangle, index: [0, 1, 2]))
+        XCTAssertFalse(try define(session, id: 1, positions: fullTriangle, index: [0, 1, 3]))
+        XCTAssertFalse(try define(session, id: 2, positions: fullTriangle, index: [0, 1, 65535]))
+        XCTAssertTrue(try define(session, id: 3, positions: fullTriangle, index: [0, 1, 2]))
         XCTAssertEqual(session.stats.rejected, 2)
     }
 
-    func testRejectsMistypedOrShortAttributes() {
+    func testRejectsMistypedOrShortAttributes() throws {
         let session = HTML3DSession()
         let shorts: [UInt16] = [0, 1, 2, 3, 4, 5]
-        let typed = shorts.withUnsafeBytes { session.defineGeometry(id: 1, positions: HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .uint16), normals: nil, colors: nil, colorSize: 0, index: nil) }
+        let typed = try shorts.withUnsafeBytes { session.defineGeometry(id: 1, positions: HTML3DArray(pointer: try XCTUnwrap($0.baseAddress), length: $0.count, kind: .uint16), normals: nil, colors: nil, colorSize: 0, index: nil) }
         XCTAssertFalse(typed)
-        XCTAssertFalse(define(session, id: 2, positions: fullTriangle, normals: [0, 0, 1]))
+        XCTAssertFalse(try define(session, id: 2, positions: fullTriangle, normals: [0, 0, 1]))
         let colors: [Float] = [1, 0, 0]
-        let short = fullTriangle.withUnsafeBytes { p in
-            colors.withUnsafeBytes { c in
-                session.defineGeometry(id: 3, positions: HTML3DArray(pointer: p.baseAddress!, length: p.count, kind: .float32), normals: nil, colors: HTML3DArray(pointer: c.baseAddress!, length: c.count, kind: .float32), colorSize: 3, index: nil)
+        let short = try fullTriangle.withUnsafeBytes { p in
+            try colors.withUnsafeBytes { c in
+                session.defineGeometry(id: 3, positions: HTML3DArray(pointer: try XCTUnwrap(p.baseAddress), length: p.count, kind: .float32), normals: nil, colors: HTML3DArray(pointer: try XCTUnwrap(c.baseAddress), length: c.count, kind: .float32), colorSize: 3, index: nil)
             }
         }
         XCTAssertFalse(short)
-        XCTAssertFalse(define(session, id: 4, positions: [1, 2]))
+        XCTAssertFalse(try define(session, id: 4, positions: [1, 2]))
     }
 
-    func testSessionGeometryBudgetIsEnforced() {
+    func testSessionGeometryBudgetIsEnforced() throws {
         var limits = HTML3DLimits()
         limits.maxGeometryBytes = 1024
         let session = HTML3DSession(limits: limits)
         let big = [Float](repeating: 0, count: 300)
-        XCTAssertFalse(define(session, id: 1, positions: big))
+        XCTAssertFalse(try define(session, id: 1, positions: big))
         let small = [Float](repeating: 0, count: 150)
-        XCTAssertTrue(define(session, id: 1, positions: small))
-        XCTAssertFalse(define(session, id: 2, positions: small))
-        XCTAssertTrue(define(session, id: 1, positions: small))
+        XCTAssertTrue(try define(session, id: 1, positions: small))
+        XCTAssertFalse(try define(session, id: 2, positions: small))
+        XCTAssertTrue(try define(session, id: 1, positions: small))
         session.releaseGeometry(id: 1)
-        XCTAssertTrue(define(session, id: 2, positions: small))
+        XCTAssertTrue(try define(session, id: 2, positions: small))
     }
 
     func testProcessBudgetIsSharedAndReleased() throws {
@@ -138,12 +138,12 @@ final class Twidget3DSessionTests: XCTestCase {
         let positions = [Float](repeating: 0, count: 300)
         var first: HTML3DSession? = HTML3DSession()
         let second = HTML3DSession()
-        XCTAssertTrue(define(first!, id: 1, positions: positions))
-        XCTAssertFalse(define(second, id: 1, positions: positions))
+        XCTAssertTrue(try define(try XCTUnwrap(first), id: 1, positions: positions))
+        XCTAssertFalse(try define(second, id: 1, positions: positions))
         first = nil
-        XCTAssertTrue(define(second, id: 1, positions: positions))
+        XCTAssertTrue(try define(second, id: 1, positions: positions))
         second.stop("test")
-        XCTAssertTrue(define(HTML3DSession(), id: 1, positions: positions))
+        XCTAssertTrue(try define(HTML3DSession(), id: 1, positions: positions))
     }
 
     func testPerFrameVertexWorkAndDrawCountAreCapped() throws {
@@ -151,12 +151,12 @@ final class Twidget3DSessionTests: XCTestCase {
         limits.maxVertexWork = 4
         limits.maxDraws = 8
         let session = HTML3DSession(limits: limits)
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle))
-        XCTAssertTrue(define(session, id: 2, positions: fullTriangle))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle))
+        XCTAssertTrue(try define(session, id: 2, positions: fullTriangle))
         var f = header(records: 2)
         record(&f, 0, geometry: 1, count: 3)
         record(&f, 1, geometry: 2, count: 3, color: SIMD4(0, 0, 1, 1))
-        submit(session, f)
+        try submit(session, f)
         let pixels = try XCTUnwrap(session.renderOffscreen(width: size, height: size))
         XCTAssertEqual(pixel(pixels, x: size / 2, y: size / 2).g, 255)
         XCTAssertEqual(session.stats.clipped, 1)
@@ -165,9 +165,9 @@ final class Twidget3DSessionTests: XCTestCase {
         var tight = HTML3DLimits()
         tight.maxDraws = 1
         let capped = HTML3DSession(limits: tight)
-        XCTAssertTrue(define(capped, id: 1, positions: fullTriangle))
-        XCTAssertTrue(define(capped, id: 2, positions: fullTriangle))
-        submit(capped, f)
+        XCTAssertTrue(try define(capped, id: 1, positions: fullTriangle))
+        XCTAssertTrue(try define(capped, id: 2, positions: fullTriangle))
+        try submit(capped, f)
         XCTAssertNotNil(capped.renderOffscreen(width: size, height: size))
         XCTAssertEqual(capped.stats.draws, 1)
         XCTAssertEqual(capped.stats.clipped, 1)
@@ -175,28 +175,28 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testRangesBeyondTheGeometryAreClamped() throws {
         let session = HTML3DSession()
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
         var f = header(records: 3)
         record(&f, 0, geometry: 1, count: 1_000_000)
         record(&f, 1, geometry: 1, count: 3, start: 1_000_000)
         record(&f, 2, geometry: 1, count: 3, instances: 99, instanceCount: 1000)
-        submit(session, f)
+        try submit(session, f)
         XCTAssertNotNil(session.renderOffscreen(width: size, height: size))
         XCTAssertEqual(session.stats.draws, 1)
     }
 
     func testInstanceCountsAreClampedToTheUploadedMatrices() throws {
         let session = HTML3DSession()
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle))
         var matrix = [Float](repeating: 0, count: 16)
         for i in 0 ..< 4 {
             matrix[i * 5] = 1
         }
-        let accepted = matrix.withUnsafeBytes { session.defineInstances(id: 5, matrices: HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), count: 1_000_000, colors: nil) }
+        let accepted = try matrix.withUnsafeBytes { session.defineInstances(id: 5, matrices: HTML3DArray(pointer: try XCTUnwrap($0.baseAddress), length: $0.count, kind: .float32), count: 1_000_000, colors: nil) }
         XCTAssertTrue(accepted)
         var f = header(records: 1)
         record(&f, 0, geometry: 1, count: 3, instances: 5, instanceCount: 1_000_000)
-        submit(session, f)
+        try submit(session, f)
         let pixels = try XCTUnwrap(session.renderOffscreen(width: size, height: size))
         XCTAssertEqual(pixel(pixels, x: size / 2, y: size / 2).g, 255)
         XCTAssertEqual(session.stats.triangles, 1)
@@ -204,21 +204,21 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testHostileFramesDoNotCrashOrHang() throws {
         let session = HTML3DSession()
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle, index: [0, 1, 2]))
         var generator = SystemRandomNumberGenerator()
         let specials: [Float] = [.nan, .infinity, -.infinity, 0, -1, 1e30, -1e30, 1, 2, 3, 4096, 65535, Float(Int32.max)]
         for round in 0 ..< 40 {
             var f = header(records: 16)
             for i in 0 ..< f.count {
                 if round % 2 == 0 || i >= HTML3DLayout.header {
-                    f[i] = Bool.random(using: &generator) ? specials.randomElement(using: &generator)! : Float.random(in: -10 ... 10, using: &generator)
+                    f[i] = Bool.random(using: &generator) ? try XCTUnwrap(specials.randomElement(using: &generator)) : Float.random(in: -10 ... 10, using: &generator)
                 }
             }
             for r in 0 ..< 16 {
                 f[HTML3DLayout.header + r * HTML3DLayout.record] = Float(Int.random(in: 0 ... 2, using: &generator))
             }
             f[HTML3DLayout.recordCount] = Float.random(in: -5 ... 1e9, using: &generator)
-            submit(session, f)
+            try submit(session, f)
             _ = session.renderOffscreen(width: size, height: size)
         }
         XCTAssertNil(session.stopReason)
@@ -230,13 +230,13 @@ final class Twidget3DSessionTests: XCTestCase {
         let session = HTML3DSession()
         var stopped: String?
         session.onStop = { stopped = $0 }
-        XCTAssertTrue(define(session, id: 1, positions: fullTriangle))
+        XCTAssertTrue(try define(session, id: 1, positions: fullTriangle))
         XCTAssertGreaterThan(gpu.reservedBytes, before)
         session.stop("too slow")
         XCTAssertEqual(stopped, "too slow")
         XCTAssertEqual(gpu.reservedBytes, before)
-        XCTAssertFalse(define(session, id: 2, positions: fullTriangle))
-        submit(session, header(clear: SIMD4(1, 0, 0, 1)))
+        XCTAssertFalse(try define(session, id: 2, positions: fullTriangle))
+        try submit(session, header(clear: SIMD4(1, 0, 0, 1)))
         XCTAssertNil(session.renderOffscreen(width: size, height: size))
     }
 
@@ -252,10 +252,10 @@ final class Twidget3DSessionTests: XCTestCase {
     func testSessionsDoNotShareGeometry() throws {
         let first = HTML3DSession()
         let second = HTML3DSession()
-        XCTAssertTrue(define(first, id: 1, positions: fullTriangle))
+        XCTAssertTrue(try define(first, id: 1, positions: fullTriangle))
         var f = header(clear: SIMD4(0, 0, 0, 1), records: 1)
         record(&f, 0, geometry: 1, count: 3)
-        submit(second, f)
+        try submit(second, f)
         let pixels = try XCTUnwrap(second.renderOffscreen(width: size, height: size))
         XCTAssertEqual(pixel(pixels, x: size / 2, y: size / 2).g, 0)
         XCTAssertEqual(second.stats.draws, 0)
@@ -285,7 +285,7 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testRecordsOutsideTheFrustumAreCulledOnlyWhenAllowed() throws {
         let session = HTML3DSession()
-        XCTAssertTrue(define(session, id: 1, positions: [-0.1, -0.1, 0, 0.1, -0.1, 0, 0, 0.1, 0]))
+        XCTAssertTrue(try define(session, id: 1, positions: [-0.1, -0.1, 0, 0.1, -0.1, 0, 0, 0.1, 0]))
         var f = header(records: 3)
         record(&f, 0, geometry: 1, count: 3, flags: 64)
         record(&f, 1, geometry: 1, count: 3, flags: 64)
@@ -293,19 +293,19 @@ final class Twidget3DSessionTests: XCTestCase {
         f[HTML3DLayout.header + HTML3DLayout.record + HTML3DLayout.recordMatrix + 12] = 50
         f[HTML3DLayout.header + 2 * HTML3DLayout.record + HTML3DLayout.recordMatrix + 12] = 50
         f[HTML3DLayout.header + 2 * HTML3DLayout.record + HTML3DLayout.recordMaterial] = 2
-        submit(session, f)
+        try submit(session, f)
         XCTAssertNotNil(session.renderOffscreen(width: size, height: size))
         XCTAssertEqual(session.stats.triangles, 2)
     }
 
-    func testBoundingSphereIgnoresNothingAndRejectsNonFinite() {
+    func testBoundingSphereIgnoresNothingAndRejectsNonFinite() throws {
         let positions: [Float] = [-1, 0, 0, 1, 0, 0, 0, 2, 0]
-        let sphere = positions.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), 3) }
+        let sphere = try positions.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: try XCTUnwrap($0.baseAddress), length: $0.count, kind: .float32), 3) }
         for i in 0 ..< 3 {
             let v = SIMD3<Float>(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
             XCTAssertLessThanOrEqual(simd_distance(v, SIMD3<Float>(sphere.x, sphere.y, sphere.z)), sphere.w)
         }
         let broken: [Float] = [0, 0, 0, .nan, 0, 0]
-        XCTAssertEqual(broken.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), 2) }.w, .infinity)
+        XCTAssertEqual(try broken.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: try XCTUnwrap($0.baseAddress), length: $0.count, kind: .float32), 2) }.w, .infinity)
     }
 }

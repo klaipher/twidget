@@ -21,9 +21,9 @@ final class CanvasGPUTests: XCTestCase {
         var total = 0
     }
 
-    private func premultiplied(_ canvas: WidgetCanvas) -> [UInt8] {
+    private func premultiplied(_ canvas: WidgetCanvas) throws -> [UInt8] {
         var data = [UInt8](repeating: 0, count: canvas.width * canvas.height * 4)
-        guard let image = canvas.image, let ctx = CGContext(data: &data, width: canvas.width, height: canvas.height, bitsPerComponent: 8, bytesPerRow: canvas.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        guard let image = canvas.image, let ctx = CGContext(data: &data, width: canvas.width, height: canvas.height, bitsPerComponent: 8, bytesPerRow: canvas.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             return data
         }
         ctx.setBlendMode(.copy)
@@ -31,8 +31,8 @@ final class CanvasGPUTests: XCTestCase {
         return data
     }
 
-    private func compare(_ a: WidgetCanvas, _ b: WidgetCanvas) -> Difference {
-        let pa = premultiplied(a), pb = premultiplied(b)
+    private func compare(_ a: WidgetCanvas, _ b: WidgetCanvas) throws -> Difference {
+        let pa = try premultiplied(a), pb = try premultiplied(b)
         var result = Difference()
         result.total = a.width * a.height
         for i in stride(from: 0, to: min(pa.count, pb.count), by: 4) {
@@ -75,7 +75,7 @@ final class CanvasGPUTests: XCTestCase {
             if i % 23 == 0 {
                 commands.append(["s", "globalCompositeOperation", "destination-out"])
             }
-            commands.append(["s", "fillStyle", "hsla(\(Int(random.next() * 360)),80%,55%,\(0.3 + random.next() * 0.7))"])
+            commands.append(["s", "fillStyle", "hsla(\(Int(saturating: random.next() * 360)),80%,55%,\(0.3 + random.next() * 0.7))"])
             let w = random.next() * 40 - (i % 17 == 0 ? 50 : 0)
             commands.append(["c", "fillRect", random.next() * 300 + 0.37, random.next() * 220 + 0.61, w, random.next() * 30 + 0.2])
             if i % 19 == 0 {
@@ -96,7 +96,7 @@ final class CanvasGPUTests: XCTestCase {
             cpu.run(frame)
         }
         XCTAssertGreaterThan(metal.acceleratedBatches, 10)
-        let d = compare(gpu, cpu)
+        let d = try compare(gpu, cpu)
         XCTAssertLessThanOrEqual(d.worst, 6)
         XCTAssertLessThan(Double(d.over2) / Double(d.total), 0.02)
     }
@@ -120,7 +120,7 @@ final class CanvasGPUTests: XCTestCase {
         frame.append(["c", "clearRect", 30.1, 30.1, 10, 10])
         gpu.run(frame)
         cpu.run(frame)
-        let d = compare(gpu, cpu)
+        let d = try compare(gpu, cpu)
         XCTAssertLessThanOrEqual(d.worst, 40)
         XCTAssertLessThan(Double(d.over2) / Double(d.total), 0.01)
     }
@@ -141,7 +141,7 @@ final class CanvasGPUTests: XCTestCase {
             cpu.run(frame)
         }
         XCTAssertEqual(metal.acceleratedBatches, 1)
-        let d = compare(gpu, cpu)
+        let d = try compare(gpu, cpu)
         XCTAssertLessThanOrEqual(d.worst, 2)
     }
 
@@ -159,7 +159,7 @@ final class CanvasGPUTests: XCTestCase {
                     frame.append(["c", "scale", 0.7 + random.next() * 0.3, 0.7 + random.next() * 0.3])
                 }
                 frame.append(["s", "globalAlpha", 0.5 + random.next() * 0.5])
-                frame.append(["s", "fillStyle", "hsl(\(Int(random.next() * 360)),90%,60%)"])
+                frame.append(["s", "fillStyle", "hsl(\(Int(saturating: random.next() * 360)),90%,60%)"])
                 frame.append(["c", "beginPath"])
                 frame.append(["c", "arc", 0, 0, i % 7 == 0 ? random.next() * 0.9 + 0.2 : random.next() * 11 + 1, 0, Double.pi * 2])
                 frame.append(["c", "fill"])
@@ -169,7 +169,7 @@ final class CanvasGPUTests: XCTestCase {
         gpu.run(frame)
         cpu.run(frame)
         XCTAssertEqual(metal.acceleratedBatches, 1)
-        let d = compare(gpu, cpu)
+        let d = try compare(gpu, cpu)
         XCTAssertLessThanOrEqual(d.worst, 32)
         XCTAssertLessThan(Double(d.over2) / Double(d.total), 0.06)
     }
@@ -188,7 +188,7 @@ final class CanvasGPUTests: XCTestCase {
             cpu.run(frame)
         }
         XCTAssertEqual(metal.acceleratedBatches, 1)
-        let d = compare(gpu, cpu)
+        let d = try compare(gpu, cpu)
         XCTAssertLessThanOrEqual(d.worst, 32)
     }
 

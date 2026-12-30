@@ -55,7 +55,7 @@ final class MediaControlTests: XCTestCase {
                 func capture(_ name: String) throws -> NSBitmapImageRep {
                     let image = try XCTUnwrap(renderer.snapshot())
                     let raw = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-                    let context = try XCTUnwrap(CGContext(data: nil, width: raw.width, height: raw.height, bitsPerComponent: 8, bytesPerRow: raw.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    let context = try XCTUnwrap(CGContext(data: nil, width: raw.width, height: raw.height, bitsPerComponent: 8, bytesPerRow: raw.width * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
                     context.setFillColor((scheme == .light ? NSColor.white : NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)).cgColor)
                     context.fill(CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
                     context.draw(raw, in: CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
@@ -63,7 +63,7 @@ final class MediaControlTests: XCTestCase {
                     if let path = ProcessInfo.processInfo.environment["TW_MEDIA_CONTROL_OUT"] {
                         let directory = URL(fileURLWithPath: path)
                         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                        try XCTUnwrap(representation.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("music-\(Int(width))-\(scheme.rawValue)-\(name).png"))
+                        try XCTUnwrap(representation.representation(using: .png, properties: [:])).write(to: directory.appendingPathComponent("music-\(Int(saturating: width))-\(scheme.rawValue)-\(name).png"))
                     }
                     return representation
                 }
@@ -81,12 +81,12 @@ final class MediaControlTests: XCTestCase {
                 let canvas = try rect(node("eq"))
                 let scale = CGFloat(pixels.pixelsWide) / CGFloat(width)
                 var colored = 0
-                for y in Int(canvas.minY * scale)..<min(pixels.pixelsHigh, Int(canvas.maxY * scale)) {
-                    for x in Int(canvas.minX * scale)..<min(pixels.pixelsWide, Int(canvas.maxX * scale)) {
+                for y in Int(saturating: canvas.minY * scale)..<min(pixels.pixelsHigh, Int(saturating: canvas.maxY * scale)) {
+                    for x in Int(saturating: canvas.minX * scale)..<min(pixels.pixelsWide, Int(saturating: canvas.maxX * scale)) {
                         if let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.alphaComponent > 0.5, color.redComponent > color.greenComponent + 0.1, color.redComponent > color.blueComponent + 0.1 { colored += 1 }
                     }
                 }
-                XCTAssertGreaterThan(colored, Int(canvas.width * scale * 6), "The equalizer must contain animated bars taller than its three-pixel idle baseline")
+                XCTAssertGreaterThan(colored, Int(saturating: canvas.width * scale * 6), "The equalizer must contain animated bars taller than its three-pixel idle baseline")
                 let waveRect = CGRect(x: canvas.minX * scale, y: canvas.minY * scale, width: canvas.width * scale, height: canvas.height * scale)
                 let firstWave = try XCTUnwrap(pixels.cgImage?.cropping(to: waveRect))
                 advance(720)

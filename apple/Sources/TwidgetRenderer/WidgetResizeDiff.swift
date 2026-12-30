@@ -73,7 +73,7 @@ public struct WidgetResizeDiff: Equatable, Sendable {
                 }
             }
         }
-        for (id, after) in new where !after.isEmpty && (old[id] == nil || old[id]!.isEmpty) {
+        for (id, after) in new where !after.isEmpty && (old[id]?.isEmpty ?? true) {
             unstableTop(after.minY)
             unstableBottom(newHeight - after.maxY)
         }

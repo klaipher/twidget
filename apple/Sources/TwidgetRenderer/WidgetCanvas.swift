@@ -63,7 +63,7 @@ final class WidgetCanvas {
     private var fontBaselines: [String: Baselines] = [:]
     private var textKeys: [TextKey] = []
     private var textCursor = 0
-    private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let space = CGColorSpace.widgetSRGB
     var resolveImage: ((Int) -> CGImage?)?
 
     init(width: Int, height: Int, allowance: @escaping () -> Int) {
@@ -704,8 +704,8 @@ final class WidgetCanvas {
         let size = CTFontGetSize(font)
         var em = (ascent: ascent, descent: descent)
         if let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) as Data?, table.count >= 72 {
-            let typoAscent = CGFloat(Int16(bitPattern: UInt16(table[68]) << 8 | UInt16(table[69])))
-            let typoDescent = -CGFloat(Int16(bitPattern: UInt16(table[70]) << 8 | UInt16(table[71])))
+            let typoAscent = CGFloat(Int16(truncatingIfNeeded: Int(table[68]) << 8 | Int(table[69])))
+            let typoDescent = -CGFloat(Int16(truncatingIfNeeded: Int(table[70]) << 8 | Int(table[71])))
             if typoAscent >= 0, typoAscent + typoDescent > 0, typoAscent <= typoAscent + typoDescent {
                 em = (typoAscent, typoDescent)
             }
@@ -877,9 +877,9 @@ final class WidgetCanvas {
         while i < p.count {
             let a = Int(p[i + 3])
             if a > 0 && a < 255 {
-                p[i] = UInt8(min(255, Int(p[i]) * 255 / a))
-                p[i + 1] = UInt8(min(255, Int(p[i + 1]) * 255 / a))
-                p[i + 2] = UInt8(min(255, Int(p[i + 2]) * 255 / a))
+                p[i] = UInt8(clamping: Int(p[i]) * 255 / a)
+                p[i + 1] = UInt8(clamping: Int(p[i + 1]) * 255 / a)
+                p[i + 2] = UInt8(clamping: Int(p[i + 2]) * 255 / a)
             }
             i += 4
         }
@@ -890,15 +890,13 @@ final class WidgetCanvas {
         guard width > 0, height > 0, width <= 8192, height <= 8192, width * height <= maxPixels, rgba.count >= width * height * 4, let provider = CGDataProvider(data: rgba as CFData) else {
             return nil
         }
-        return unsafe CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        return unsafe CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace.widgetSRGB, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }
 
 enum CSSColor {
-    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-
     static func srgb(_ r: Double, green g: Double, blue b: Double, alpha a: Double) -> CGColor {
-        return unsafe CGColor(colorSpace: space, components: [CGFloat(r), CGFloat(g), CGFloat(b), CGFloat(a)])!
+        return CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a))
     }
 
     private static let cache = Mutex<[String: CGColor?]>([:])
@@ -1016,7 +1014,7 @@ enum SVGPath {
             }
             let relative = command.isLowercase
             let origin = relative ? point : .zero
-            switch command.uppercased().first! {
+            switch command.uppercased().first ?? command {
             case "M":
                 guard let x = next(), let y = next() else { return }
                 point = CGPoint(x: origin.x + x, y: origin.y + y)

@@ -21,10 +21,12 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     public var onDiag: ((String, String) -> Void)?
     public var operationWatchdog: (() -> (() -> Void))?
     public var schedule: (@escaping () -> Void) -> Void = { block in
+        // Sendable: made and run on the main thread, the executor of a host that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.async { unsafe block() }
     }
     public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        // Sendable: made and run on the main thread, the executor of a host that keeps this default.
         nonisolated(unsafe) let block = block
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
     }
@@ -291,7 +293,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             probeBase = nil
             noteResize(from: base.document, oldBounds: { base.bounds ?? base.document.idBounds() }, to: next)
         } else if let previous = document {
-            noteResize(from: previous, oldBounds: { [unowned self] in self.elementBounds() }, to: next)
+            noteResize(from: previous, oldBounds: { self.elementBounds() }, to: next)
         }
     }
 
@@ -453,6 +455,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private static let alwaysSent: Set<String> = ["click", "input", "change", "submit", "reset", "load", "error", "toggle", "animationstart", "animationend", "transitionend"]
     private static let coalesced: Set<String> = ["pointermove", "mousemove", "touchmove", "wheel", "scroll"]
 
+    // Sendable: hosts and tests in Swift 5 call it on the main thread without the annotation; the body is checked.
     @preconcurrency @MainActor
     public init(theme: String, width: CGFloat, selectsTextByDefault: Bool = false) {
         self.selectsTextByDefault = selectsTextByDefault
@@ -549,7 +552,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if compositor.ids.isEmpty && !magic.isActive && presenters.isEmpty && scrolling.layers.isEmpty {
             return NSImage(cgImage: image, size: size)
         }
-        guard let ctx = unsafe CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let ctx = unsafe CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return NSImage(cgImage: image, size: size)
         }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
@@ -1576,7 +1579,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if let document = document {
             compositor.attach(documentView.contentLayer)
             let scrollers = document.scrollers(byAttribute: WidgetDOM.idAttribute)
-            compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: documentView.scale, space: documentView.windowState.colorSpace ?? WidgetDocumentView.lastWindowSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, extraExclusions: magic.excluded, blockedIDs: scrolling.compositorBlockedIDs(dom: dom, scrollers: scrollers))
+            compositor.update(document: document, animator: animator, dom: dom, declarations: declarations, scale: documentView.scale, space: documentView.windowState.colorSpace ?? WidgetDocumentView.lastWindowSpace ?? CGColorSpace.widgetSRGB, extraExclusions: magic.excluded, blockedIDs: scrolling.compositorBlockedIDs(dom: dom, scrollers: scrollers))
             scrolling.attach(documentView.contentLayer)
             scrollersChanged = scrolling.update(document: document, dom: dom, animated: animator.animatedIDs(), promoted: compositor.ids.union(magic.excluded), styleKey: compositor.styleKey, scale: documentView.scale, scrollers: scrollers) || svgAdded
             publishScrollRegions()
@@ -1980,7 +1983,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
         let fast = patchedDocument(overrides)
         stage("style-patch")
-        let html = fast == nil || LiteHTMLWidgetRenderer.patchCheck ? dom.serialize(theme: theme, overrides: overrides, canvasSource: { [unowned self] node in self.canvasSource(node) }) : ""
+        let html = fast == nil || LiteHTMLWidgetRenderer.patchCheck ? dom.serialize(theme: theme, overrides: overrides, canvasSource: { node in self.canvasSource(node) }) : ""
         stage("serialize")
         var next = fast ?? LHDocument(html: html, css: masterCSS, previous: document, viewportSize: layoutViewport)
         next.controlsActive = controlsActive
@@ -2074,8 +2077,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                 patchBoundsMismatches += 1
                 print("PATCHBOUNDS reusedLayout=\(next.reusedLayout) element bounds differ from a fresh layout")
                 if let dir = ProcessInfo.processInfo.environment["TW_PATCHCHECK_DUMP"], patchBoundsMismatches <= 3 {
-                    try? next.layoutSignature.write(toFile: dir + "/bounds-patched\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8)
-                    try? fresh.layoutSignature.write(toFile: dir + "/bounds-fresh\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8)
+                    attempt("write a file") { try next.layoutSignature.write(toFile: dir + "/bounds-patched\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8) }
+                    attempt("write a file") { try fresh.layoutSignature.write(toFile: dir + "/bounds-fresh\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8) }
                 }
             }
             if abs(next.size.height - fresh.size.height) > 0.01 || !LiteHTMLWidgetRenderer.sameImage(a, b) || boundsDiffer {
@@ -2084,12 +2087,12 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                     print("PATCHDBG reusedLayout=\(next.reusedLayout) sizes=\(next.size) \(fresh.size)")
                     for (name, image) in [("patched", a), ("fresh", b)] {
                         if let image = image {
-                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name)\(patchMismatches).png"))
+                            attempt("write a file") { try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name)\(patchMismatches).png")) }
                         }
                     }
-                    try? html.write(toFile: dir + "/mismatch\(patchMismatches).html", atomically: true, encoding: .utf8)
+                    attempt("write a file") { try html.write(toFile: dir + "/mismatch\(patchMismatches).html", atomically: true, encoding: .utf8) }
                     if let previousHTML = lastSerialized {
-                        try? previousHTML.write(toFile: dir + "/before\(patchMismatches).html", atomically: true, encoding: .utf8)
+                        attempt("write a file") { try previousHTML.write(toFile: dir + "/before\(patchMismatches).html", atomically: true, encoding: .utf8) }
                     }
                 }
             }
@@ -2266,7 +2269,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                 continue
             }
             let continues = hit.map { opsBatch - $0.batch <= LiteHTMLWidgetRenderer.scriptedStreakBatches || now - $0.at <= LiteHTMLWidgetRenderer.scriptedStreakGap } ?? false
-            let count = continues ? hit!.count + 1 : 1
+            let count = continues ? (hit?.count ?? 0) + 1 : 1
             scriptedHits[id] = (count, opsBatch, now)
             if (count >= 3 || op.name.lowercased() == "transform") && LiteHTMLWidgetRenderer.scriptedPromotion && !compositor.scriptedCandidates.contains(id) && compositor.scriptedCandidates.count < WidgetCompositor.maxLayers {
                 compositor.scriptedCandidates.insert(id)
@@ -2349,7 +2352,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         guard LiteHTMLWidgetRenderer.compositeChecking, !compositor.ids.isEmpty, let document = document else {
             return
         }
-        let html = dom.serialize(theme: theme, overrides: sampled, canvasSource: { [unowned self] node in self.canvasSource(node) })
+        let html = dom.serialize(theme: theme, overrides: sampled, canvasSource: { node in self.canvasSource(node) })
         let reference = LHDocument(html: html, css: masterCSS, previous: nil, viewportSize: document.viewportSize)
         reference.controlsActive = controlsActive
         _ = reference.layout(maxWidth: width, preferredWidth: width)
@@ -2360,7 +2363,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
         let pw = Int(pixelSize.width), ph = Int(pixelSize.height)
         func render(_ body: (CGContext) -> Void) -> CGImage? {
-            guard let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            guard let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return nil
             }
             ctx.translateBy(x: 0, y: CGFloat(ph))
@@ -2376,13 +2379,17 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         guard actual.width == w, actual.height == h else {
             return
         }
-        func pixels(_ image: CGImage) -> [UInt8] {
+        func pixels(_ image: CGImage) -> [UInt8]? {
             var data = [UInt8](repeating: 0, count: w * h * 4)
-            let ctx = unsafe CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            guard let ctx = unsafe CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace.widgetSRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                return nil
+            }
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return data
         }
-        let a = pixels(expected), b = pixels(actual)
+        guard let a = pixels(expected), let b = pixels(actual) else {
+            return
+        }
         func distance(_ x: [UInt8], _ i: Int, _ y: [UInt8], _ j: Int) -> Int {
             return max(abs(Int(x[i]) - Int(y[j])), abs(Int(x[i + 1]) - Int(y[j + 1])), abs(Int(x[i + 2]) - Int(y[j + 2])), abs(Int(x[i + 3]) - Int(y[j + 3])))
         }
@@ -2410,8 +2417,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         compositeChecks += 1
         let share = Double(bad) / Double(w * h) * 100
         if share > compositeWorst, let dir = ProcessInfo.processInfo.environment["TW_COMPOSITECHECK_DUMP"] {
-            try? NSBitmapImageRep(cgImage: expected).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/expected.png"))
-            try? NSBitmapImageRep(cgImage: actual).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/actual.png"))
+            attempt("write a file") { try NSBitmapImageRep(cgImage: expected).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/expected.png")) }
+            attempt("write a file") { try NSBitmapImageRep(cgImage: actual).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/actual.png")) }
         }
         compositeWorst = max(compositeWorst, share)
     }
@@ -2424,10 +2431,9 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var lastSerialized: String?
 
     private static func sameImage(_ a: CGImage?, _ b: CGImage?) -> Bool {
-        guard let a = a, let b = b, a.width == b.width, a.height == b.height, let da = a.dataProvider?.data, let db = b.dataProvider?.data, CFDataGetLength(da) == CFDataGetLength(db) else {
+        guard let a = a, let b = b, a.width == b.width, a.height == b.height, let da = a.dataProvider?.data, let db = b.dataProvider?.data, CFDataGetLength(da) == CFDataGetLength(db), let pa = unsafe CFDataGetBytePtr(da), let pb = unsafe CFDataGetBytePtr(db) else {
             return a == nil && b == nil
         }
-        let pa = unsafe CFDataGetBytePtr(da)!, pb = unsafe CFDataGetBytePtr(db)!
         for i in 0..<CFDataGetLength(da) where unsafe abs(Int(pa[i]) - Int(pb[i])) > 1 {
             return false
         }
@@ -2496,17 +2502,20 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         guard taskDepth == 0, let document = document else {
             return
         }
+        let height = Double(ceil(document.size.height))
+        let innerHeight = Double(documentView.size.height)
+        let dpr = Double(documentView.scale)
+        let painted = documentView.paintedForReport
         var message: [String: Any] = [
             "type": "size",
             "width": Double(width),
-            "height": Double(ceil(document.size.height)),
+            "height": height,
             "innerWidth": Double(width),
-            "innerHeight": Double(documentView.size.height),
-            "dpr": Double(documentView.scale),
-            "painted": documentView.paintedForReport,
+            "innerHeight": innerHeight,
+            "dpr": dpr,
+            "painted": painted,
         ]
-        let key = "\(message["height"]!)|\(message["width"]!)|\(message["innerHeight"]!)|\(message["dpr"]!)|\(message["painted"]!)"
-        let height = Double(ceil(document.size.height))
+        let key = "\(height)|\(Double(width))|\(innerHeight)|\(dpr)|\(painted)"
         if documentView.detached, height != reportedHeight, !documentView.hasPresented(height: CGFloat(height)) {
             return
         }
@@ -3702,6 +3711,7 @@ nonisolated class WidgetDocumentView: NSView {
         return false
     }
 
+    // Sendable: the tests, in Swift 5, make views on the main thread without the annotation; the body is checked.
     @preconcurrency @MainActor override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -3933,7 +3943,7 @@ nonisolated class WidgetDocumentView: NSView {
 
     static let cullMargin: CGFloat = 32
     static let recycleSurfaces = ProcessInfo.processInfo.environment["TW_NO_SURFACE_RECYCLE"] == nil
-    static let surfaceSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let surfaceSpace = CGColorSpace.widgetSRGB
     static let screenTagged = ProcessInfo.processInfo.environment["TW_SURFACE_SCREEN"] != nil
     /// Test knobs, like `layerTiles` and `tileHeight`.
     private static let verifyValue = Atomic<Bool>(ProcessInfo.processInfo.environment["TW_VERIFY"] != nil)
@@ -4042,14 +4052,7 @@ nonisolated class WidgetDocumentView: NSView {
     private var tileScale: CGFloat = 0
 
     private static func surface(of layer: CALayer) -> IOSurfaceRef? {
-        guard let contents = layer.contents else {
-            return nil
-        }
-        let object = contents as CFTypeRef
-        guard CFGetTypeID(object) == IOSurfaceGetTypeID() else {
-            return nil
-        }
-        return (object as! IOSurfaceRef)
+        return ioSurface(layer.contents)
     }
 
     var hasUnpreparedTiles: Bool {
@@ -4190,6 +4193,7 @@ nonisolated class WidgetDocumentView: NSView {
         if synchronously {
             draw()
         } else {
+            // Sendable: handed over once and run once; the view itself changes in `finish`, on the executor.
             nonisolated(unsafe) let raster = draw
             WidgetDocumentView.prepareQueue.async { unsafe raster() }
         }
@@ -4256,14 +4260,14 @@ nonisolated class WidgetDocumentView: NSView {
         if worst > 2 {
             if worst > 40, bigMismatches <= 4, let dir = ProcessInfo.processInfo.environment["TW_VERIFY_PREPARE_DUMP"] {
                 let rep = NSBitmapImageRep(cgImage: fresh)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/fresh\(bigMismatches).png"))
+                attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/fresh\(bigMismatches).png")) }
                 if let mine = context.makeImage() {
                     _ = mine
                 }
                 let surfaceImage = CIImage(ioSurface: surface)
                 let ci = CIContext()
                 if let cg = ci.createCGImage(surfaceImage, from: surfaceImage.extent) {
-                    try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/surface\(bigMismatches).png"))
+                    attempt("write a file") { try NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/surface\(bigMismatches).png")) }
                 }
                 print("PREPARE MISMATCH \(bigMismatches) rect=\(rect) worst=\(worst) label=\(label)")
             }
@@ -4394,7 +4398,7 @@ nonisolated class WidgetDocumentView: NSView {
     }
 
     func insertOverlay(_ overlay: CALayer) {
-        rootLayer?.twInsertSublayer(overlay, at: UInt32(tiles.count))
+        rootLayer?.twInsertSublayer(overlay, at: UInt32(clamping: tiles.count))
     }
     private static let layerTilesValue = Atomic<Bool>(ProcessInfo.processInfo.environment["TW_SURFACE_TILES"] == nil && ProcessInfo.processInfo.environment["TW_VERIFY"] == nil)
     static var layerTiles: Bool {
@@ -4838,6 +4842,7 @@ nonisolated class WidgetDocumentView: NSView {
         if synchronously {
             draw()
         } else {
+            // Sendable: handed over once and run once; the view itself changes in `finish`, on the executor.
             nonisolated(unsafe) let raster = draw
             WidgetDocumentView.prepareQueue.async { unsafe raster() }
         }
@@ -5125,7 +5130,7 @@ nonisolated class WidgetDocumentView: NSView {
             }
             tile.layer.anchorPoint = .zero
             tile.layer.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]
-            layer.twInsertSublayer(tile.layer, at: UInt32(tiles.count))
+            layer.twInsertSublayer(tile.layer, at: UInt32(clamping: tiles.count))
             tiles.append(tile)
         }
         if appliedSpaceDocument !== document || appliedSpace !== space {
@@ -5336,6 +5341,7 @@ nonisolated class WidgetDocumentView: NSView {
         }
     }
 
+    // Sendable: the tests, in Swift 5, call it on the main thread without the annotation; the body is checked.
     @preconcurrency @MainActor func captureWindowState() {
         var state = WindowState()
         if let window = unsafe window {
@@ -5500,6 +5506,7 @@ nonisolated class WidgetDocumentView: NSView {
         if owner?.frozen != true {
             _ = textSelection.press(at: at, clickCount: event.clickCount, document: document)
         }
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { unsafe $0.handleMouseDown(at, event: event) }
     }
@@ -5507,6 +5514,7 @@ nonisolated class WidgetDocumentView: NSView {
     @MainActor override func mouseDragged(with event: NSEvent) {
         let at = point(event)
         textSelection.drag(to: at)
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { unsafe $0.handleMouseDragged(at, event: event) }
     }
@@ -5515,12 +5523,14 @@ nonisolated class WidgetDocumentView: NSView {
         let at = point(event)
         let suppressClick = textSelection.hasSelection
         textSelection.release()
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { unsafe $0.handleMouseUp(at, event: event, suppressClick: suppressClick) }
     }
 
     @MainActor override func mouseMoved(with event: NSEvent) {
         let at = point(event)
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { unsafe $0.handleMouseMoved(at, event: event) }
     }
@@ -5535,6 +5545,7 @@ nonisolated class WidgetDocumentView: NSView {
             passMenuClick(event)
             return
         }
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { [weak self] owner in
             if unsafe owner.handleMenuClick(at, event: event) {
@@ -5559,6 +5570,7 @@ nonisolated class WidgetDocumentView: NSView {
     }
 
     @MainActor override func mouseExited(with event: NSEvent) {
+        // Sendable: an event does not change once it is made; the main thread is done with this one.
         nonisolated(unsafe) let event = event
         toOwner { unsafe $0.handleMouseExited(event) }
     }
@@ -5572,6 +5584,7 @@ nonisolated class WidgetDocumentView: NSView {
         if detached {
             let hit = lockedWindowState.withLock { $0.scrollRegions.contains { $0.contains(at) } }
             if hit {
+                // Sendable: an event does not change once it is made; the main thread is done with this one.
                 nonisolated(unsafe) let event = event
                 toOwner { _ = unsafe $0.handleScroll(at, event: event) }
             } else {
