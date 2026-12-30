@@ -4,6 +4,8 @@ members = ["core", "ffi"]
 
 [profile.release]
 panic = "abort"
+# The input is a stranger's page: a number that would wrap stops here. 0.5-1.2 % more instructions on a 180 KB page (M4).
+overflow-checks = true
 lto = true
 codegen-units = 1
 opt-level = 3

@@ -8,6 +8,7 @@
 //! sends it (the first argument of `min` and `max` when nothing compares, the value itself through `clamp`).
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use twidget_wire::{Filter, FilterKind};
 
@@ -187,37 +188,35 @@ pub fn filter_reach(filters: &[Filter]) -> FilterReach {
 fn box_pass(src: &[f32], dst: &mut [f32], w: i32, h: i32, r: i32, horizontal: bool) {
     let (lines, length) = if horizontal { (h, w) } else { (w, h) };
     let scale = 1.0f32 / (2 * r + 1) as f32;
+    // Whole pixels: one bounds check for the four channels.
+    let (src, _) = src.as_chunks::<4>();
+    let (dst, _) = dst.as_chunks_mut::<4>();
     for line in 0..lines {
-        let at = |i: i32| -> Option<usize> {
-            let i = i.clamp(-1, length);
-            if i < 0 || i >= length {
-                return None;
-            }
-            Some((if horizontal { line as usize * w as usize + i as usize } else { i as usize * w as usize + line as usize }) * 4)
+        let at = |i: i32| -> usize {
+            if horizontal { line as usize * w as usize + i as usize } else { i as usize * w as usize + line as usize }
         };
         let mut sum = [0.0f32; 4];
         // Outside the image is transparent: the sum starts with the pixels that reach position 0, which are the
         // ones in the image only (a radius far past it costs no more than the line).
         let end = i64::from(r).min(i64::from(length) - 1) as i32;
         for i in 0..=end {
-            let k = at(i).expect("in the line");
+            let p = src[at(i)];
             for c in 0..4 {
-                sum[c] += src[k + c];
+                sum[c] += p[c];
             }
         }
         for i in 0..length {
-            let out = at(i).expect("in the line");
-            for c in 0..4 {
-                dst[out + c] = sum[c] * scale;
-            }
-            if let Some(k) = at(i - r) {
+            dst[at(i)] = sum.map(|v| v * scale);
+            if i >= r {
+                let p = src[at(i - r)];
                 for c in 0..4 {
-                    sum[c] -= src[k + c];
+                    sum[c] -= p[c];
                 }
             }
-            if let Some(k) = at(i + r + 1) {
+            if i64::from(i) + i64::from(r) + 1 < i64::from(length) {
+                let p = src[at(i + r + 1)];
                 for c in 0..4 {
-                    sum[c] += src[k + c];
+                    sum[c] += p[c];
                 }
             }
         }

@@ -72,7 +72,10 @@ final class WidgetScrollLayer {
     static let skipsObsoleteRaster = ProcessInfo.processInfo.environment["TW_SCROLL_SKIP_OBSOLETE"] != "0"
     private(set) var rasterCount = 0
 
-    init(id: Int, geometry: WidgetScrollGeometry, schedule: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }) {
+    init(id: Int, geometry: WidgetScrollGeometry, schedule: @escaping (@escaping () -> Void) -> Void = { block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.async { unsafe block() }
+    }) {
         self.id = id
         self.schedule = schedule
         self.geometry = geometry
@@ -258,33 +261,37 @@ final class WidgetScrollLayer {
                 continue
             }
             pending.insert(index)
-            let schedule = self.schedule
-            WidgetScrollLayer.queue.async { [weak self] in
+            // The raster queue only renders (LHDocument locks itself) and hands the rest back through `schedule`.
+            nonisolated(unsafe) let schedule = self.schedule
+            nonisolated(unsafe) let document = document
+            nonisolated(unsafe) let target = layer
+            nonisolated(unsafe) weak let layerOwner = self
+            WidgetScrollLayer.queue.async {
                 let image: CGImage?
                 if Self.skipsObsoleteRaster {
-                    image = document.copyScrollContentIfCurrent(attribute: attribute, value: value, rect: rasterRect, scale: scale, shouldContinue: { lifetime.isActive })
+                    image = unsafe document.copyScrollContentIfCurrent(attribute: attribute, value: value, rect: rasterRect, scale: scale, shouldContinue: { lifetime.isActive })
                 } else {
-                    image = lifetime.isActive ? document.copyScrollContent(attribute: attribute, value: value, rect: rasterRect, scale: scale) : nil
+                    image = unsafe lifetime.isActive ? document.copyScrollContent(attribute: attribute, value: value, rect: rasterRect, scale: scale) : nil
                 }
-                schedule {
-                    guard let self = self else {
+                unsafe schedule {
+                    guard let self = unsafe layerOwner else {
                         return
                     }
                     self.pending.remove(index)
-                    guard generation == self.generation, let tile = self.tiles[index], tile.layer === layer else {
+                    guard generation == self.generation, let tile = self.tiles[index], unsafe tile.layer === target else {
                         if let source = self.rasterSource {
                             self.ensureTiles(document: source.document, scale: source.scale, attribute: source.attribute)
                         }
                         return
                     }
                     guard let image = image else {
-                        if let source = self.rasterSource, source.document !== document {
+                        if let source = self.rasterSource, unsafe source.document !== document {
                             self.ensureTiles(document: source.document, scale: source.scale, attribute: source.attribute)
                         }
                         return
                     }
-                    self.install(image, in: layer, rect: tileRect, scale: scale, implicit: WidgetScrollLayer.batchesCommits)
-                    self.tiles[index] = (layer, signature)
+                    unsafe self.install(image, in: target, rect: tileRect, scale: scale, implicit: WidgetScrollLayer.batchesCommits)
+                    self.tiles[index] = unsafe (target, signature)
                     self.rasterCount += 1
                 }
             }
@@ -344,7 +351,10 @@ final class WidgetScrollLayer {
 }
 
 final class WidgetScrolling {
-    var schedule: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+    var schedule: (@escaping () -> Void) -> Void = { block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.async { unsafe block() }
+    }
     private(set) var layers: [Int: WidgetScrollLayer] = [:]
     private(set) var offsets: [Int: CGPoint] = [:]
     private(set) var geometries: [Int: WidgetScrollGeometry] = [:]

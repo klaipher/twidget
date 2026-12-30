@@ -11,6 +11,7 @@
 //! The per-element maps are ordered by element id on both sides, which is the order of events and motions.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};

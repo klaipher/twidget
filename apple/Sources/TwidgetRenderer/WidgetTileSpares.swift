@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import IOSurface
 
 enum WidgetTileSpares {
@@ -25,16 +26,21 @@ enum WidgetTileSpares {
     }
 
     static let enabled = ProcessInfo.processInfo.environment["TW_NO_TILE_SPARES"] == nil
-    static var budgetBytes = (ProcessInfo.processInfo.environment["TW_TILE_SPARE_MB"].flatMap { Int($0) } ?? 32) << 20
+    static let budgetBytes = (ProcessInfo.processInfo.environment["TW_TILE_SPARE_MB"].flatMap { Int($0) } ?? 32) << 20
     static let streakNeeded = 2
     static let idleSeconds: CFTimeInterval = 0.1
-    private static let lock = NSLock()
-    private static var bytes = 0
-    private static var pressureEpoch = 0
-    private static var source: DispatchSourceMemoryPressure?
-    public private(set) static var granted = 0
-    public private(set) static var reused = 0
-    public private(set) static var peakBytes = 0
+    private struct State {
+        var bytes = 0
+        var pressureEpoch = 0
+        var source: DispatchSourceMemoryPressure?
+        var granted = 0
+        var reused = 0
+        var peakBytes = 0
+    }
+    private static let state = Mutex(State())
+    public static var granted: Int { state.withLock { $0.granted } }
+    public static var reused: Int { state.withLock { $0.reused } }
+    public static var peakBytes: Int { state.withLock { $0.peakBytes } }
 
     static func size(_ surface: IOSurfaceRef) -> Int {
         return IOSurfaceGetAllocSize(surface)
@@ -43,59 +49,49 @@ enum WidgetTileSpares {
     static func reserve(_ surface: IOSurfaceRef) -> Bool {
         installPressureHandler()
         let size = size(surface)
-        lock.lock()
-        defer { lock.unlock() }
-        guard bytes + size <= budgetBytes else {
-            return false
+        return state.withLock { s in
+            guard s.bytes + size <= budgetBytes else {
+                return false
+            }
+            s.bytes += size
+            s.granted += 1
+            s.peakBytes = max(s.peakBytes, s.bytes)
+            return true
         }
-        bytes += size
-        granted += 1
-        peakBytes = max(peakBytes, bytes)
-        return true
     }
 
     static func release(_ surface: IOSurfaceRef) {
         let size = size(surface)
-        lock.lock()
-        bytes = max(0, bytes - size)
-        lock.unlock()
+        state.withLock { $0.bytes = max(0, $0.bytes - size) }
     }
 
     static func noteReuse() {
-        lock.lock()
-        reused += 1
-        lock.unlock()
+        state.withLock { $0.reused += 1 }
     }
 
     static var epoch: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return pressureEpoch
+        state.withLock { $0.pressureEpoch }
     }
 
     static var currentBytes: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return bytes
+        state.withLock { $0.bytes }
     }
 
     static func simulatePressure() {
-        lock.lock()
-        pressureEpoch += 1
-        lock.unlock()
+        state.withLock { $0.pressureEpoch += 1 }
     }
 
     private static func installPressureHandler() {
-        lock.lock()
-        defer { lock.unlock() }
-        if source != nil {
-            return
+        state.withLock { s in
+            if s.source != nil {
+                return
+            }
+            let made = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+            made.setEventHandler {
+                simulatePressure()
+            }
+            made.resume()
+            s.source = made
         }
-        let made = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
-        made.setEventHandler {
-            simulatePressure()
-        }
-        made.resume()
-        source = made
     }
 }

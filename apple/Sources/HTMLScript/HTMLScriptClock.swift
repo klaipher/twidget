@@ -1,18 +1,20 @@
 import CoreGraphics
 import CoreVideo
 import Foundation
+import Synchronization
 
-final class HTMLScriptClock {
-    private let lock = NSLock()
+/// Sendable: the display link thread only touches `pending` (atomic) and `deliver` (immutable); the rest belongs
+/// to the thread `deliver` runs its blocks on.
+final class HTMLScriptClock: @unchecked Sendable {
     private var link: CVDisplayLink?
-    private var pending = false
+    private let pending = Atomic<Bool>(false)
     private var display: CGDirectDisplayID
-    private let deliver: (@escaping () -> Void) -> Void
+    private let deliver: (@escaping @Sendable () -> Void) -> Void
     private let tick: () -> Void
 
     private(set) var interval: TimeInterval = 1.0 / 60
 
-    init(display: CGDirectDisplayID, deliver: @escaping (@escaping () -> Void) -> Void, tick: @escaping () -> Void) {
+    init(display: CGDirectDisplayID, deliver: @escaping (@escaping @Sendable () -> Void) -> Void, tick: @escaping () -> Void) {
         self.display = display
         self.deliver = deliver
         self.tick = tick
@@ -31,17 +33,17 @@ final class HTMLScriptClock {
             return
         }
         var created: CVDisplayLink?
-        guard CVDisplayLinkCreateWithCGDisplay(display, &created) == kCVReturnSuccess, let link = created else {
+        guard unsafe CVDisplayLinkCreateWithCGDisplay(display, &created) == kCVReturnSuccess, let link = created else {
             return
         }
-        let opaque = Unmanaged.passUnretained(self).toOpaque()
-        CVDisplayLinkSetOutputCallback(link, { _, _, _, _, _, context in
-            guard let context = context else {
+        let opaque = unsafe Unmanaged.passUnretained(self).toOpaque()
+        unsafe CVDisplayLinkSetOutputCallback(link, { _, _, _, _, _, context in
+            guard let context = unsafe context else {
                 return kCVReturnSuccess
             }
-            Unmanaged<HTMLScriptClock>.fromOpaque(context).takeUnretainedValue().fire()
+            unsafe Unmanaged<HTMLScriptClock>.fromOpaque(context).takeUnretainedValue().fire()
             return kCVReturnSuccess
-        }, opaque)
+        }, unsafe opaque)
         updateInterval(link)
         self.link = link
         CVDisplayLinkStart(link)
@@ -53,9 +55,7 @@ final class HTMLScriptClock {
         }
         CVDisplayLinkStop(link)
         self.link = nil
-        lock.lock()
-        pending = false
-        lock.unlock()
+        pending.store(false, ordering: .relaxed)
     }
 
     func setDisplay(_ display: CGDirectDisplayID) {
@@ -79,20 +79,14 @@ final class HTMLScriptClock {
     }
 
     private func fire() {
-        lock.lock()
-        if pending {
-            lock.unlock()
+        if pending.exchange(true, ordering: .acquiringAndReleasing) {
             return
         }
-        pending = true
-        lock.unlock()
         deliver { [weak self] in
             guard let self = self else {
                 return
             }
-            self.lock.lock()
-            self.pending = false
-            self.lock.unlock()
+            self.pending.store(false, ordering: .releasing)
             if self.link != nil {
                 self.tick()
             }

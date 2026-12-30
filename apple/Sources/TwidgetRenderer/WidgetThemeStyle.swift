@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum WidgetThemeStyle {
     static let keys = [
@@ -31,8 +32,7 @@ enum WidgetThemeStyle {
     static let uaStylesheet = masterCSS(variables(nil))
 
     private static let unwrappedUAStylesheet = unwrappingWhere(profileUAStylesheet)
-    private static let masterLock = NSLock()
-    private static var masterCache: [String: String] = [:]
+    private static let masterCache = Mutex<[String: String]>([:])
 
     private static let color = regex("#[0-9a-fA-F]{6}")
     private static let length = regex("(0|[0-9]{1,4}(\\.[0-9]{1,3})?(px|em|rem))")
@@ -41,7 +41,7 @@ enum WidgetThemeStyle {
     private static let padding = regex("\\S+( \\S+){0,3}")
     private static let generic: Set<String> = ["system-ui", "sans-serif", "serif", "monospace", "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded"]
 
-    private static let buttonVariables: [(field: String, name: String, check: (Any?) -> String?)] = [
+    private static let buttonVariables: [(field: String, name: String, check: @Sendable (Any?) -> String?)] = [
         ("bg", "--tg-button-bg", { hexColor($0) }),
         ("text", "--tg-button-text", { hexColor($0) }),
         ("radius", "--tg-button-radius", { ($0 as? String).flatMap { matches(length, $0) ? $0 : nil } }),
@@ -52,7 +52,7 @@ enum WidgetThemeStyle {
         ("disabledOpacity", "--tg-button-disabled-opacity", { opacity($0) }),
     ]
 
-    private static let textVariables: [(field: String, name: String, check: (Any?) -> String?)] = [
+    private static let textVariables: [(field: String, name: String, check: @Sendable (Any?) -> String?)] = [
         ("fontSize", "--tg-text-font-size", { bounded($0, min: 8, max: 64, decimals: 2, unit: "px") }),
         ("lineHeight", "--tg-text-line-height", { bounded($0, min: 1, max: 3, decimals: 3, unit: "") }),
         ("padding", "--tg-text-padding", { paddingToken($0) }),
@@ -137,20 +137,20 @@ enum WidgetThemeStyle {
         let names = Set(variables.map { $0.name })
         let variables = variables + (contentSafeArea(nil) + deviceSafeArea(nil, surface: nil)).filter { !names.contains($0.name) }
         let key = "\(selectsTextByDefault)|" + variables.map { $0.name + ":" + $0.value }.joined(separator: ";")
-        masterLock.lock()
-        defer { masterLock.unlock() }
-        if let cached = masterCache[key] {
-            return cached
+        return masterCache.withLock { cache in
+            if let cached = cache[key] {
+                return cached
+            }
+            var css = substitute(unwrappedUAStylesheet, variables)
+            if selectsTextByDefault {
+                css += "html{-webkit-user-select:text;user-select:text}button,input,textarea,select,option,summary,[role=button],[role=slider],[draggable=true]{-webkit-user-select:none;user-select:none}"
+            }
+            if cache.count >= 16 {
+                cache.removeAll()
+            }
+            cache[key] = css
+            return css
         }
-        var css = substitute(unwrappedUAStylesheet, variables)
-        if selectsTextByDefault {
-            css += "html{-webkit-user-select:text;user-select:text}button,input,textarea,select,option,summary,[role=button],[role=slider],[draggable=true]{-webkit-user-select:none;user-select:none}"
-        }
-        if masterCache.count >= 16 {
-            masterCache.removeAll()
-        }
-        masterCache[key] = css
-        return css
     }
 
     static func checkParams(_ params: Any?) -> [String: String] {

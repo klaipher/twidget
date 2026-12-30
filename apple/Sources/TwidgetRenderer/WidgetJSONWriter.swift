@@ -31,7 +31,7 @@ struct WidgetJSONWriter {
     }
 
     mutating func raw(_ text: StaticString) {
-        text.withUTF8Buffer { bytes.append(contentsOf: $0) }
+        text.withUTF8Buffer { unsafe bytes.append(contentsOf: $0) }
     }
 
     mutating func string(_ text: String) {
@@ -42,13 +42,13 @@ struct WidgetJSONWriter {
             var index = 0
             let count = utf8.count
             while index < count {
-                let byte = utf8[index]
+                let byte = unsafe utf8[index]
                 if byte >= 0x20 && byte != 0x22 && byte != 0x5C && byte != 0x2F {
                     index += 1
                     continue
                 }
                 if start < index {
-                    bytes.append(contentsOf: UnsafeBufferPointer(rebasing: utf8[start..<index]))
+                    unsafe bytes.append(contentsOf: UnsafeBufferPointer(rebasing: utf8[start..<index]))
                 }
                 bytes.append(UInt8(ascii: "\\"))
                 switch byte {
@@ -68,7 +68,7 @@ struct WidgetJSONWriter {
                 start = index
             }
             if start < count {
-                bytes.append(contentsOf: UnsafeBufferPointer(rebasing: utf8[start..<count]))
+                unsafe bytes.append(contentsOf: UnsafeBufferPointer(rebasing: utf8[start..<count]))
             }
             bytes.append(UInt8(ascii: "\""))
         }
@@ -120,7 +120,7 @@ struct WidgetJSONWriter {
             bool(number.boolValue)
             return true
         }
-        switch UInt8(bitPattern: number.objCType.pointee) {
+        switch unsafe UInt8(bitPattern: number.objCType.pointee) {
         case UInt8(ascii: "f"), UInt8(ascii: "d"):
             return self.number(number.doubleValue)
         case UInt8(ascii: "Q"), UInt8(ascii: "L"), UInt8(ascii: "I"), UInt8(ascii: "S"), UInt8(ascii: "C"):

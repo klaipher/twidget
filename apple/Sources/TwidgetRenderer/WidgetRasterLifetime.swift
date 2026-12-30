@@ -1,18 +1,14 @@
 import Foundation
+import Synchronization
 
-final class WidgetRasterLifetime {
-    private let lock = NSLock()
-    private var active = true
+final class WidgetRasterLifetime: Sendable {
+    private let active = Atomic<Bool>(true)
 
     var isActive: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return active
+        active.load(ordering: .acquiring)
     }
 
     func cancel() {
-        lock.lock()
-        active = false
-        lock.unlock()
+        active.store(false, ordering: .releasing)
     }
 }

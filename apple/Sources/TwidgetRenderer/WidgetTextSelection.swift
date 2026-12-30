@@ -226,10 +226,10 @@ final class WidgetTextSelection {
 
     static func word(in text: NSString, at offset: Int) -> NSRange {
         var found = NSRange(location: min(offset, text.length), length: 0)
-        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byWords) { _, range, _, stop in
+        unsafe text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byWords) { _, range, _, stop in
             if offset >= range.location && offset <= NSMaxRange(range) {
                 found = range
-                stop.pointee = true
+                unsafe stop.pointee = true
             }
         }
         if found.length == 0 {

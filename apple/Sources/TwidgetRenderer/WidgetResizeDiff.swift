@@ -1,6 +1,6 @@
 import CoreGraphics
 
-public struct WidgetResizeDiff: Equatable {
+public struct WidgetResizeDiff: Equatable, Sendable {
     public let oldHeight: CGFloat
     public let newHeight: CGFloat
     public let unchangedTop: CGFloat

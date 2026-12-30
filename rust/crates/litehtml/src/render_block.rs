@@ -26,7 +26,7 @@ impl Document {
             let child = self.render.children(this)[k];
             if self.render_display(child) == display_inline
                 && !self.render.children(child).is_empty()
-                && let Some((first, block, last)) = self.split_inlines(cx, child)
+                && let Some((first, block, last)) = self.split_inlines(cx, child, true)
             {
                 for part in [first, block, last] {
                     self.render.hold(part);

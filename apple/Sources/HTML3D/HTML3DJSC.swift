@@ -38,17 +38,17 @@ extension HTML3DSession {
     }
 
     static func array(_ value: JSValue) -> HTML3DArray? {
-        guard let context = value.context?.jsGlobalContextRef, let ref = value.jsValueRef else {
+        guard let context = unsafe value.context?.jsGlobalContextRef, let ref = unsafe value.jsValueRef else {
             return nil
         }
-        let type = JSValueGetTypedArrayType(context, ref, nil)
+        let type = unsafe JSValueGetTypedArrayType(context, ref, nil)
         if type == kJSTypedArrayTypeNone || type == kJSTypedArrayTypeArrayBuffer {
             return nil
         }
-        guard let object = JSValueToObject(context, ref, nil), let pointer = JSObjectGetTypedArrayBytesPtr(context, object, nil) else {
+        guard let object = unsafe JSValueToObject(context, ref, nil), let pointer = unsafe JSObjectGetTypedArrayBytesPtr(context, object, nil) else {
             return nil
         }
         let kind: HTML3DArray.Kind = type == kJSTypedArrayTypeFloat32Array ? .float32 : type == kJSTypedArrayTypeUint16Array ? .uint16 : type == kJSTypedArrayTypeUint32Array ? .uint32 : .other
-        return HTML3DArray(pointer: UnsafeRawPointer(pointer), length: JSObjectGetTypedArrayByteLength(context, object, nil), kind: kind)
+        return unsafe HTML3DArray(pointer: UnsafeRawPointer(pointer), length: JSObjectGetTypedArrayByteLength(context, object, nil), kind: kind)
     }
 }

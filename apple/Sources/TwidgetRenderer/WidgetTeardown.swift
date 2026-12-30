@@ -17,7 +17,8 @@ public enum WidgetTeardown {
         queue.sync {}
     }
 
-    private final class Box {
+    /// Sendable: only the one block on `queue` touches it after it is handed over.
+    private final class Box: @unchecked Sendable {
         var objects: [AnyObject]
 
         init(_ objects: [AnyObject]) {

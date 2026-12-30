@@ -1,7 +1,8 @@
 import Foundation
 import JavaScriptCore
 
-public final class JSCScriptRuntime: HTMLScriptRuntime {
+/// Sendable: its state is only touched on the thread that runs the scripts (`HTMLScriptEngine.thread`).
+@safe public final class JSCScriptRuntime: HTMLScriptRuntime, @unchecked Sendable {
     public static let shared = JSCScriptRuntime()
 
     private typealias ShouldTerminate = @convention(c) (OpaquePointer?, UnsafeMutableRawPointer?) -> Bool
@@ -24,9 +25,9 @@ public final class JSCScriptRuntime: HTMLScriptRuntime {
         }
         let machine = JSVirtualMachine()!
         let probe = JSContext(virtualMachine: machine)!
-        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit") {
-            setLimit = unsafeBitCast(symbol, to: SetExecutionTimeLimit.self)
-            group = JSContextGetGroup(probe.jsGlobalContextRef)
+        if let symbol = unsafe dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit") {
+            unsafe setLimit = unsafe unsafeBitCast(symbol, to: SetExecutionTimeLimit.self)
+            unsafe group = unsafe JSContextGetGroup(probe.jsGlobalContextRef)
         }
         machineStorage = machine
         return machine
@@ -34,26 +35,26 @@ public final class JSCScriptRuntime: HTMLScriptRuntime {
 
     public var supportsTimeLimit: Bool {
         _ = machine
-        return setLimit != nil
+        return unsafe setLimit != nil
     }
 
     public func makeContext(name: String, callLimit: TimeInterval) -> HTMLScriptContext {
         _ = machine
         if callLimit != defaultLimit {
             defaultLimit = callLimit
-            setLimit?(group, callLimit, JSCScriptRuntime.shouldTerminate, nil)
+            unsafe setLimit?(group, callLimit, JSCScriptRuntime.shouldTerminate, nil)
         }
         return JSCScriptContext(runtime: self, name: name)
     }
 
     fileprivate func run<T>(limit: TimeInterval?, _ body: () -> T) -> T {
         terminated = false
-        guard let limit = limit, let setLimit = setLimit else {
+        guard let limit = limit, let setLimit = unsafe setLimit else {
             return body()
         }
-        setLimit(group, limit, JSCScriptRuntime.shouldTerminate, nil)
+        unsafe setLimit(group, limit, JSCScriptRuntime.shouldTerminate, nil)
         defer {
-            setLimit(group, defaultLimit, JSCScriptRuntime.shouldTerminate, nil)
+            unsafe setLimit(group, defaultLimit, JSCScriptRuntime.shouldTerminate, nil)
         }
         return body()
     }

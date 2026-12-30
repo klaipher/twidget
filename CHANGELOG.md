@@ -4,6 +4,36 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- **Swift 6 and strict memory safety in every Swift target** (2026-12-30): `Package.swift` is tools 6.2; the Swift
+  targets build in the Swift 6 language mode with strict memory safety as an error, the tests stay on Swift 5. NSLock
+  state moved to `Mutex` / `Atomic`, the widget document view is `nonisolated` with main actor overrides, the canvas
+  message parser and the pixel un-premultiply read through `Span`. Fixed on the way: a data race on a JS thread
+  timer's cancelled flag, `NSView.bounds` read off the main thread by a detached view, and the magic move finish
+  running on the main thread while the renderer lives on another executor. `LiteHTMLWidgetRenderer.init`,
+  `menuClick(atWindowPoint:event:)` and `WidgetRendererEnvironment.presentMenu` are now declared main actor
+  (`@preconcurrency`, so Swift 5 callers compile as before).
+- **Magic move timers run on the renderer's executor** (2026-12-30): `MagicMoveStage.scheduleAfter` replaces the main
+  queue timers, so with an executor other than the main thread the end of a move no longer races the next `play` or
+  `cancel`. New test: `testTimersRunOnTheGivenExecutorAndOnlyForTheLatestPlay`.
+- gumbo: the character reference reader checks the input's length in every branch. Same trees as before.
+- `litehtml::string_id` has a fixed underlying type (`int`): ids of strings added at run time are past the enum's
+  named values, which was undefined behaviour in C++ (UBSan: "not a valid value for type 'string_id'" in the selector
+  parser). The enum keeps its size.
+- **Rust safety pass (2026-12-30).**
+  - The Mac's HTML parser (`litehtml/html5`): a start tag below `max_depth` is ignored (`truncated` is set), and parsing
+    time stays linear in the size of a page. Text-only elements (`script`, `style`, `textarea`, `title` and the like)
+    keep their text.
+  - The same parser: siblings are searched from the end (same tree), and its release build checks integer overflow.
+  - The same parser's C interface: `unsafe` lints at deny, one operation per block, safety docs, header notes on
+    ownership, null and threads.
+  - `rust/crates/litehtml`: an inline element around many block elements moves its remaining children at every block
+    instead of taking and letting go each one (20,000 blocks with text between them: a third of the instructions; same
+    render tree).
+  - `rust/crates/filters`: the box blur walks checked chunks; same bytes, about half the instructions.
+  - Crates whose code outside tests has no `unwrap`, `expect` or `panic` now deny them there.
+  - New fuzz targets `rust/fuzz`: `page` (build, layout, paint and patch of a page) and `messages` (the renderer's JSON
+    input).
+
 - **Telegram's `android/rust` line merged up to fc24c4eb** (2026-12-26, r1226; Telegram-Android 13.4.6's pin, six
   commits, no conflicts). Only `rust/` changes: the bot's profile page in the Rust renderer, a scripted layer's overflow
   clip, filters that take their memory fallibly. The C++ and Swift renderers already carried their part (9b8ea51,

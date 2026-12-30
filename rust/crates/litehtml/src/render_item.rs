@@ -860,26 +860,28 @@ impl Document {
 
     /// `split_inlines()`: around the first block box (not floated) among the children, or deeper in a child that
     /// has children: a clone of the item with the children before it, the block box, and a clone with those after.
-    /// A child that splits itself puts its two halves at the ends of the clones.
-    pub(crate) fn split_inlines(&mut self, cx: &StyleCx, item: RenderId) -> Option<(RenderId, RenderId, RenderId)> {
-        let children = self.render.children(item).to_vec();
-        for &child in &children {
+    /// A child that splits itself puts its two halves at the ends of the clones. `gone` says that the caller lets
+    /// the item go next: its children move then, when nothing else holds it.
+    pub(crate) fn split_inlines(&mut self, cx: &StyleCx, item: RenderId, gone: bool) -> Option<(RenderId, RenderId, RenderId)> {
+        let gone = gone && self.render.item(item).strong == 1;
+        for k in 0..self.render.children(item).len() {
+            let child = self.render.children(item)[k];
             let child_el = self.render.item(child).element;
             if self.is_block_box(child_el) && !self.is_float(child_el) {
                 let first = self.clone_render_item(cx, item);
                 let last = self.clone_render_item(cx, item);
                 self.render.set_parent(child, Some(first));
                 self.render.set_parent(last, Some(first));
-                self.split_children(&children, child, first, last);
+                self.split_children(item, k, first, last, gone);
                 return Some((first, child, last));
             }
             if !self.render.children(child).is_empty()
-                && let Some((child_first, block, child_last)) = self.split_inlines(cx, child)
+                && let Some((child_first, block, child_last)) = self.split_inlines(cx, child, gone)
             {
                 let first = self.clone_render_item(cx, item);
                 let last = self.clone_render_item(cx, item);
                 self.render.set_parent(last, Some(first));
-                self.split_children(&children, child, first, last);
+                self.split_children(item, k, first, last, gone);
                 self.add_render_child(first, child_first);
                 self.add_render_child(last, child_last);
                 return Some((first, block, last));
@@ -888,15 +890,31 @@ impl Document {
         None
     }
 
-    /// The children before `at` to `first`, those after it to `last`.
-    fn split_children(&mut self, children: &[RenderId], at: RenderId, first: RenderId, last: RenderId) {
-        let mut found = false;
-        for &ch in children {
-            if ch == at {
-                found = true;
-                continue;
+    /// The item's children before the `k`-th to `first`, those after it to `last`. From an item that goes they move,
+    /// and it keeps the `k`-th alone: an inline around many blocks hands its rest on at every block, and to take and
+    /// let go each child every time cost several times as much.
+    fn split_children(&mut self, item: RenderId, k: usize, first: RenderId, last: RenderId, gone: bool) {
+        let at = self.render.children(item)[k];
+        if !gone {
+            let mut found = false;
+            for ch in self.render.children(item).to_vec() {
+                if ch == at {
+                    found = true;
+                    continue;
+                }
+                self.add_render_child(if found { last } else { first }, ch);
             }
-            self.add_render_child(if found { last } else { first }, ch);
+            return;
+        }
+        let mut before = std::mem::replace(&mut self.render.item_mut(item).children, vec![at]);
+        let after = before.split_off(k + 1);
+        before.truncate(k);
+        debug_assert!(!after.contains(&at), "a child twice in one list");
+        for (part, children) in [(first, before), (last, after)] {
+            for &ch in &children {
+                self.render.set_parent(ch, Some(part));
+            }
+            self.render.item_mut(part).children = children;
         }
     }
 

@@ -28,6 +28,11 @@ final class WidgetMagicMove {
         set { stage.onFinish = newValue }
     }
 
+    var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void {
+        get { stage.scheduleAfter }
+        set { stage.scheduleAfter = newValue }
+    }
+
     init(host: CALayer?) {
         stage = MagicMoveStage(host: host)
     }
@@ -97,7 +102,7 @@ final class WidgetMagicMove {
         return hasher.finalize()
     }
 
-    static func keyedNodes(_ dom: WidgetDOM, signatures: UnsafeMutablePointer<[String: Int]>? = nil) -> (keyed: [String: Int], ancestors: [String: Set<String>]) {
+    static func keyedNodes(_ dom: WidgetDOM, onKeyed: (String, WidgetNode) -> Void = { _, _ in }) -> (keyed: [String: Int], ancestors: [String: Set<String>]) {
         var keyed: [String: Int] = [:]
         var ancestors: [String: Set<String>] = [:]
         var duplicates: Set<String> = []
@@ -122,7 +127,7 @@ final class WidgetMagicMove {
                 } else {
                     keyed[k] = dom.publicId(node)
                     ancestors[k] = Set(chain)
-                    signatures?.pointee[k] = signature(node)
+                    onKeyed(k, node)
                 }
                 chain.append(k)
             }
@@ -149,7 +154,7 @@ final class WidgetMagicMove {
     private static func snapshot(_ document: LHDocument, id: Int, scale: CGFloat) -> MagicMoveStage.Snapshot? {
         var ink = CGRect.zero, border = CGRect.zero
         var radii = [CGFloat](repeating: 0, count: 8)
-        guard let image = document.copyImageOfElement(attribute: WidgetDOM.idAttribute, value: String(id), scale: scale, inkBounds: &ink, borderBox: &border, radii: &radii) else {
+        guard let image = unsafe document.copyImageOfElement(attribute: WidgetDOM.idAttribute, value: String(id), scale: scale, inkBounds: &ink, borderBox: &border, radii: &radii) else {
             return nil
         }
         return MagicMoveStage.Snapshot(image: image, ink: ink, border: border, corners: MagicMoveCorners(radii: radii))
@@ -157,7 +162,7 @@ final class WidgetMagicMove {
 
     func capture(dom: WidgetDOM, document: LHDocument) -> Capture? {
         var signatures: [String: Int] = [:]
-        let (keyed, ancestors) = WidgetMagicMove.keyedNodes(dom, signatures: &signatures)
+        let (keyed, ancestors) = WidgetMagicMove.keyedNodes(dom) { signatures[$0] = WidgetMagicMove.signature($1) }
         guard !keyed.isEmpty else {
             return nil
         }
@@ -166,7 +171,7 @@ final class WidgetMagicMove {
 
     func collectLeaving(_ capture: inout Capture, dom: WidgetDOM, document: LHDocument, scale: CGFloat) {
         var signatures: [String: Int] = [:]
-        let now = WidgetMagicMove.keyedNodes(dom, signatures: &signatures).keyed
+        let now = WidgetMagicMove.keyedNodes(dom) { signatures[$0] = WidgetMagicMove.signature($1) }.keyed
         let gone = Set(capture.keyed.keys.filter { now[$0] == nil })
         capture.changed = Set(capture.signatures.compactMap { entry in signatures[entry.key].flatMap { $0 != entry.value ? entry.key : nil } })
         let moment = CACurrentMediaTime()

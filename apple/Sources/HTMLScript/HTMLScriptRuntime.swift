@@ -1,6 +1,6 @@
 import Foundation
 
-public indirect enum HTMLScriptValue: Equatable {
+public indirect enum HTMLScriptValue: Equatable, Sendable {
     case undefined
     case null
     case bool(Bool)
@@ -45,7 +45,7 @@ public indirect enum HTMLScriptValue: Equatable {
 }
 
 public struct HTMLScriptError: Error, CustomStringConvertible {
-    public enum Kind {
+    public enum Kind: Sendable {
         case exception
         case timeLimit
         case outOfMemory
@@ -72,7 +72,7 @@ public protocol HTMLScriptContext: AnyObject {
     func invoke(_ hook: String, _ arguments: [HTMLScriptValue]) throws -> HTMLScriptValue
 }
 
-public protocol HTMLScriptRuntime: AnyObject {
+public protocol HTMLScriptRuntime: AnyObject, Sendable {
     func makeContext(name: String, callLimit: TimeInterval) -> HTMLScriptContext
 }
 

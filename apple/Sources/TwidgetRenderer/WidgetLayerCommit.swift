@@ -1,24 +1,39 @@
 import QuartzCore
 import Foundation
+import Synchronization
 
 public enum WidgetLayerCommit {
-    public static var enabled = ProcessInfo.processInfo.environment["TW_DEFERRED_STRUCTURE"] == "1"
-    private static let lock = NSLock()
-    private static var pending: [() -> Void] = []
-    private static var scheduled = false
-    public private(set) static var flushes = 0
-    public private(set) static var applied = 0
+    public static let enabled = ProcessInfo.processInfo.environment["TW_DEFERRED_STRUCTURE"] == "1"
+    /// A layer change made off the main thread, run on it.
+    private struct Change: @unchecked Sendable {
+        let run: () -> Void
+    }
+    private struct State {
+        var pending: [Change] = []
+        var scheduled = false
+        var flushes = 0
+        var applied = 0
+    }
+    private static let state = Mutex(State())
+    public static var flushes: Int {
+        state.withLock { $0.flushes }
+    }
+    public static var applied: Int {
+        state.withLock { $0.applied }
+    }
 
     static func perform(_ block: @escaping () -> Void) {
         if !enabled || Thread.isMainThread {
             block()
             return
         }
-        lock.lock()
-        pending.append(block)
-        let start = !scheduled
-        scheduled = true
-        lock.unlock()
+        let change = Change(run: block)
+        let start = state.withLock { s in
+            s.pending.append(change)
+            let start = !s.scheduled
+            s.scheduled = true
+            return start
+        }
         if start {
             DispatchQueue.main.async {
                 flush()
@@ -27,20 +42,23 @@ public enum WidgetLayerCommit {
     }
 
     public static func flush() {
-        lock.lock()
-        let blocks = pending
-        pending.removeAll()
-        scheduled = false
-        lock.unlock()
+        let blocks = state.withLock { s in
+            let blocks = s.pending
+            s.pending.removeAll()
+            s.scheduled = false
+            if !blocks.isEmpty {
+                s.flushes += 1
+                s.applied += blocks.count
+            }
+            return blocks
+        }
         if blocks.isEmpty {
             return
         }
-        flushes += 1
-        applied += blocks.count
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for block in blocks {
-            block()
+            block.run()
         }
         CATransaction.commit()
     }
@@ -111,7 +129,7 @@ enum WidgetSurfaceImage {
         if let source = image.colorSpace, CFEqual(source, space) {
             return image
         }
-        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let context = unsafe CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         context.setBlendMode(.copy)
@@ -130,7 +148,7 @@ enum WidgetSurfaceImage {
         }
         IOSurfaceLock(surface, [], nil)
         defer { IOSurfaceUnlock(surface, [], nil) }
-        guard let context = CGContext(data: IOSurfaceGetBaseAddress(surface), width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(surface), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let context = unsafe CGContext(data: IOSurfaceGetBaseAddress(surface), width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(surface), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         context.setBlendMode(.copy)

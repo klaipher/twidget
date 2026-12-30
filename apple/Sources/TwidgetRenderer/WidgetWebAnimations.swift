@@ -1,8 +1,8 @@
 import Foundation
 import QuartzCore
 
-struct WebEasing: Equatable {
-    enum Jump: Equatable {
+struct WebEasing: Equatable, Sendable {
+    enum Jump: Equatable, Sendable {
         case start, end, both, none
     }
 
@@ -519,7 +519,7 @@ enum WebComposite {
         if value == value.rounded(), abs(value) < 1e9 {
             return String(Int(value))
         }
-        let text = String(format: "%.6f", value).replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
+        let text = unsafe String(format: "%.6f", value).replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
         return text.hasSuffix(".") ? String(text.dropLast()) : text
     }
 

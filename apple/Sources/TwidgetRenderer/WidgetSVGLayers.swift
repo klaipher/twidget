@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import QuartzCore
 import ImageIO
 import LiteHTML
@@ -63,8 +64,8 @@ final class WidgetSVGLayers {
             guard let frame = frames[id], frame.width >= 1, frame.height >= 1,
                   let raster = document.copyImage(maxWidth: width, rect: frame, scale: scale),
                   let base = document.copyImage(maxWidth: width, rect: frame, scale: scale, excluding: [String(id)], attribute: WidgetDOM.idAttribute),
-                  let context = CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: raster.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                  let reference = CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: raster.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+                  let context = unsafe CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: raster.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                  let reference = unsafe CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: raster.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
                 continue
             }
             let full = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
@@ -78,13 +79,13 @@ final class WidgetSVGLayers {
             container.render(in: context)
             container.isHidden = hidden
             context.restoreGState()
-            guard let a = reference.data, let b = context.data else {
+            guard let a = unsafe reference.data, let b = unsafe context.data else {
                 continue
             }
             let count = raster.width * raster.height
-            let pa = a.bindMemory(to: UInt8.self, capacity: count * 4), pb = b.bindMemory(to: UInt8.self, capacity: count * 4)
+            let pa = unsafe a.bindMemory(to: UInt8.self, capacity: count * 4), pb = unsafe b.bindMemory(to: UInt8.self, capacity: count * 4)
             var off = 0
-            for i in 0..<(count * 4) where abs(Int(pa[i]) - Int(pb[i])) > WidgetSVGLayers.tolerance {
+            for i in 0..<(count * 4) where unsafe abs(Int(pa[i]) - Int(pb[i])) > WidgetSVGLayers.tolerance {
                 off += 1
             }
             let fraction = Double(off) / Double(count)
@@ -105,30 +106,30 @@ final class WidgetSVGLayers {
         }
     }
 
-    private static let totalsLock = NSLock()
-    private static var totalChecks = 0, totalDiffer = 0, totalVerified = 0, totalMismatched = 0, totalLayered = 0, totalOffMain = 0
+    private struct Totals {
+        var checks = 0, differ = 0, verified = 0, mismatched = 0, layered = 0, offMain = 0
+    }
+    private static let counted = Mutex(Totals())
 
     static func tally(checks: Int = 0, differ: Int = 0, verified: Int = 0, mismatched: Int = 0, layered: Int = 0) {
-        totalsLock.lock()
-        totalChecks += checks
-        totalDiffer += differ
-        totalVerified += verified
-        totalMismatched += mismatched
-        totalLayered += layered
-        if layered > 0 && !Thread.isMainThread {
-            totalOffMain += layered
+        let offMain = layered > 0 && !Thread.isMainThread ? layered : 0
+        counted.withLock { total in
+            total.checks += checks
+            total.differ += differ
+            total.verified += verified
+            total.mismatched += mismatched
+            total.layered += layered
+            total.offMain += offMain
         }
-        totalsLock.unlock()
     }
 
     static var totals: String {
-        totalsLock.lock()
-        defer { totalsLock.unlock() }
-        return "totals: verify \(totalVerified) frames, \(totalMismatched) differ | svgcheck \(totalChecks) checks, \(totalDiffer) differ | svg layer renders \(totalLayered) (\(totalOffMain) off main)"
+        let total = counted.withLock { $0 }
+        return "totals: verify \(total.verified) frames, \(total.mismatched) differ | svgcheck \(total.checks) checks, \(total.differ) differ | svg layer renders \(total.layered) (\(total.offMain) off main)"
     }
 
     var report: String {
-        return String(format: "svgcheck: %d checks, %d differ, worst %.4f", checks, mismatches, worstFraction)
+        return unsafe String(format: "svgcheck: %d checks, %d differ, worst %.4f", checks, mismatches, worstFraction)
     }
 
     func covers(_ rect: CGRect) -> Bool {
@@ -204,15 +205,16 @@ final class WidgetSVGLayers {
         var layers: [CALayer] = []
         var existing = container.twSublayers ?? []
         func take<T: CALayer>(_ type: T.Type) -> T {
-            if let index = existing.firstIndex(where: { Swift.type(of: $0) == type }) {
-                return existing.remove(at: index) as! T
+            if let index = existing.firstIndex(where: { Swift.type(of: $0) == type }), let reused = existing[index] as? T {
+                existing.remove(at: index)
+                return reused
             }
             let layer = T()
             layer.contentsScale = scale
             return layer
         }
         for shape in shapes.shapes {
-            guard let path = shape.path.copy(using: &shift) else {
+            guard let path = unsafe shape.path.copy(using: &shift) else {
                 continue
             }
             if let colors = shape.gradientColors, let locations = shape.gradientLocations {

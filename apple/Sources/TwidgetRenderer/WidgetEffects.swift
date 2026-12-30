@@ -645,7 +645,7 @@ final class WidgetEffectLayers {
         let margin = 3 * filters.reduce(0) { $0 + radius($1) }
         let area = bounds.insetBy(dx: -ceil(margin), dy: -ceil(margin))
         let pw = Int(ceil(area.width * scale)), ph = Int(ceil(area.height * scale))
-        guard pw > 0, ph > 0, pw * ph < 64 << 20, let offscreen = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard pw > 0, ph > 0, pw * ph < 64 << 20, let offscreen = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             body(ctx)
             return
         }
@@ -684,7 +684,7 @@ final class WidgetEffectLayers {
             return
         }
         ctx.saveGState()
-        let path = (backdrop.mask as? CAShapeLayer)?.path ?? CGPath(rect: backdrop.bounds, transform: nil)
+        let path = unsafe (backdrop.mask as? CAShapeLayer)?.path ?? CGPath(rect: backdrop.bounds, transform: nil)
         ctx.translateBy(x: frame.minX, y: frame.minY)
         ctx.addPath(path)
         ctx.twClip()

@@ -5,6 +5,12 @@ html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d
 7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
 pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin, merged 2026-12-26). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
+### Swift 6 and strict memory safety
+- What: every Swift target in the Swift 6 language mode with strict memory safety as an error (`Package.swift`, tools
+  6.2); `unsafe` marks, `Mutex` / `Atomic` state, `Span` readers in the canvas parser and HTML3D's geometry.
+- Where: `apple/Sources/`, `Package.swift`.
+- Upstream: no. A merge that brings upstream Swift changes has to keep them warning-free under these settings.
+
 ### Swift renderer (from the macOS app's branch)
 - Since the merge of Telegram's 4e91abb this is Telegram's own code: the Swift renderer and its tests equal 4e91abb's
   (Telegram's originals of the commits this fork had ported, now with profile surfaces and agent control). What follows
@@ -19,10 +25,22 @@ pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin
   width or height attribute uses them (default 300x150) and does not map them to CSS; one with neither attribute but a
   `tw-canvas:` source asks the container for the drawn size.
 
+### Rust safety pass
+- What: the html5ever parser ignores start tags below `max_depth` and searches siblings from the end (linear time),
+  and checks integer overflow in release builds; `unsafe` lints at deny in
+  `lh-html5-ffi`; `unwrap`/`expect`/`panic` denied outside tests in the crates that have none; the box blur uses checked
+  chunks; an inline around many blocks moves its remaining children when it splits; fuzz targets.
+- Where: `litehtml/html5/` (`core/src/sink.rs`, `ffi/`, `compat/lh_html5.h`, one accessor in the vendored `html5ever`
+  tree builder), `rust/crates/filters`, `rust/crates/litehtml/src/render_item.rs` (`split_inlines`), the crates' `lib.rs`,
+  `rust/fuzz/`.
+- Upstream: no.
+
 ### gumbo limits (from the iOS app's fork)
 - What: the bundled gumbo parses in linear time and bounded memory: limits for tree depth, attributes, nodes,
   formatting elements, total attributes and bytes; tree freed without recursion; two tokenizer and tag-name fixes.
 - Where: `litehtml/src/gumbo/`, `litehtml/gumbo-include/`.
+- Also: `consume_named_ref` in `char_ref.c` checks the input's length in every branch. Edited in the generated file;
+  `char_ref.rl` is not carried here.
 - Upstream: no. Telegram's 6f41081 (stop at 400 open elements, and once clones pass the input's length plus 1 MiB,
   setting `GumboOutput::truncated`) is carried as two options, `max_open_elements` and `max_cloned_bytes_over_input`,
   off in `kGumboDefaultOptions` (iOS WidgetRuntime's parser and the iOS repo's GumboForkTests keep this fork's
@@ -247,3 +265,8 @@ pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin
 - What: `LiteHTMLWidgetRenderer.setHostDisplay(_:)`. The frame clock (CVDisplayLink) follows the window's screen, or, when the window has none (a render server parks it off-screen), the display the host reports. Before, an off-screen window left the clock on the main display, so on a mixed-refresh setup the renderer ticked at the wrong rate.
 - Where: `apple/Sources/TwidgetRenderer/LiteHTMLWidgetRenderer.swift` (`resolveDisplay`, `setHostDisplay`, `screenChanged`). Tests: `HostDisplayTests`. `setHostDisplay` hops to the executor like the other public setters (`preparesOffscreen`, `keepsTilesWhileHidden`), so a detached executor does not race `screenChanged`/`startClock`. `screenChanged` now also runs `reportSize`, `placeSurfaces` and `setNeedsRender` in a render server (it used to return early without a screen); harmless, `reportSize` is deduplicated by key.
 - Upstream: no (our addition; small hunks in a Telegram file, kept minimal). The CVDisplayLink itself is unchanged.
+
+### `string_id` has a fixed underlying type
+- What: `enum string_id : int`. `_id()` returns values past the last enumerator for strings added at run time; without a fixed type, converting those to the enum is undefined behaviour.
+- Where: `litehtml/include/litehtml/string_id.h`.
+- Upstream: no (worth offering to litehtml).

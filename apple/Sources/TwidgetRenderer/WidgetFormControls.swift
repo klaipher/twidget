@@ -20,12 +20,12 @@ public struct WidgetMenuItem: Equatable {
     }
 }
 
-public typealias WidgetMenuPresenter = (_ items: [WidgetMenuItem], _ anchor: CGRect, _ view: NSView, _ event: NSEvent?, _ completion: @escaping (Int?) -> Void) -> Void
+public typealias WidgetMenuPresenter = @MainActor (_ items: [WidgetMenuItem], _ anchor: CGRect, _ view: NSView, _ event: NSEvent?, _ completion: @escaping (Int?) -> Void) -> Void
 
 public enum WidgetRendererEnvironment {
-    public static var presentMenu: WidgetMenuPresenter?
+    @preconcurrency @MainActor public static var presentMenu: WidgetMenuPresenter?
 
-    static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, event: NSEvent?, completion: @escaping (Int?) -> Void) {
+    @preconcurrency @MainActor static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, event: NSEvent?, completion: @escaping (Int?) -> Void) {
         if let presentMenu = presentMenu {
             presentMenu(items, anchor, view, event, completion)
         } else {
@@ -34,7 +34,7 @@ public enum WidgetRendererEnvironment {
     }
 }
 
-final class WidgetNativeMenu: NSObject {
+@preconcurrency @MainActor final class WidgetNativeMenu: NSObject {
     private var chosen: Int?
 
     static func present(_ items: [WidgetMenuItem], anchor: CGRect, view: NSView, completion: @escaping (Int?) -> Void) {
@@ -85,7 +85,8 @@ struct WidgetFormState {
     var pointerSelectionId = 0
 }
 
-struct WidgetEditorSpec {
+/// Immutable; NSFont is safe to use from any thread.
+struct WidgetEditorSpec: @unchecked Sendable {
     let generation: Int
     let multiline: Bool
     let frame: CGRect
@@ -163,9 +164,10 @@ extension LiteHTMLWidgetRenderer {
         guard form.pointerSelectionId != 0, form.pointerSelectionId == form.focusedId else { return }
         let generation = form.generation
         let view = documentView
+        nonisolated(unsafe) let event = event
         DispatchQueue.main.async { [weak view] in
             guard let view = view, let editor = view.formEditor, editor.generation == generation else { return }
-            editor.dragSelection(to: point, from: view, event: event)
+            unsafe editor.dragSelection(to: point, from: view, event: event)
         }
     }
 
@@ -201,7 +203,7 @@ extension LiteHTMLWidgetRenderer {
         }
         value = min(maximum, max(minimum, value))
         guard value.isFinite else { return }
-        let text = String(format: "%.12g", locale: Locale(identifier: "en_US_POSIX"), value)
+        let text = unsafe String(format: "%.12g", locale: Locale(identifier: "en_US_POSIX"), value)
         guard Double(currentValue(node)) != value else { return }
         dom.setFormProperty(node, "value", text)
         setNeedsRender()
@@ -277,12 +279,15 @@ extension LiteHTMLWidgetRenderer {
         let anchor = visualPlacement(node, laid).0
         form.menuOpen = true
         let view = documentView
+        // Handed to the main thread for the menu; this side does not touch them again.
+        nonisolated(unsafe) let menu = items
+        nonisolated(unsafe) let event = event
         DispatchQueue.main.async { [weak view] in
-            guard let view = view, view.window != nil else {
+            guard let view = view, unsafe view.window != nil else {
                 view?.toOwner { $0.form.menuOpen = false }
                 return
             }
-            WidgetRendererEnvironment.present(items, anchor: anchor, view: view, event: event) { [weak view] choice in
+            unsafe WidgetRendererEnvironment.present(menu, anchor: anchor, view: view, event: event) { [weak view] choice in
                 let option = choice.flatMap { $0 >= 0 && $0 < options.count ? options[$0] : nil }
                 view?.toOwner { owner in
                     owner.form.menuOpen = false
@@ -406,7 +411,7 @@ extension LiteHTMLWidgetRenderer {
         }
         let view = documentView
         if Thread.isMainThread {
-            view.endEditing()
+            MainActor.assumeIsolated { view.endEditing() }
         } else {
             DispatchQueue.main.async { [weak view] in
                 view?.endEditing()
@@ -500,9 +505,10 @@ extension LiteHTMLWidgetRenderer {
               let generation = args[0] as? NSNumber, generation.intValue == form.generation,
               let token = args[1] as? NSNumber, let allowed = args[2] as? NSNumber else { return }
         let view = documentView
+        let (editorGeneration, command, allow) = (generation.intValue, token.intValue, allowed.boolValue)
         DispatchQueue.main.async { [weak view] in
-            guard let editor = view?.formEditor, editor.generation == generation.intValue else { return }
-            editor.completeEnter(token: token.intValue, allowed: allowed.boolValue)
+            guard let editor = view?.formEditor, editor.generation == editorGeneration else { return }
+            editor.completeEnter(token: command, allowed: allow)
         }
     }
 
@@ -587,7 +593,7 @@ extension LiteHTMLWidgetRenderer {
         let size = max(1, px("font-size"))
         var lineHeight: CGFloat = 0
         var baseline: CGFloat = 0
-        let font = document.font(attribute: WidgetDOM.idAttribute, value: String(id), lineHeight: &lineHeight, baseline: &baseline) ?? NSFont.systemFont(ofSize: size)
+        let font = unsafe document.font(attribute: WidgetDOM.idAttribute, value: String(id), lineHeight: &lineHeight, baseline: &baseline) ?? NSFont.systemFont(ofSize: size)
         let multiline = node.tag.lowercased() == "textarea"
         let type = (node.attribute("type") ?? "").lowercased()
         var content = CGRect(x: box.minX + px("padding-left") + px("border-left-width"), y: box.minY + px("padding-top") + px("border-top-width"), width: box.width - px("padding-left") - px("padding-right") - px("border-left-width") - px("border-right-width"), height: box.height - px("padding-top") - px("padding-bottom") - px("border-top-width") - px("border-bottom-width"))
@@ -645,7 +651,7 @@ final class WidgetTextClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         guard let text = documentView as? NSTextView else { return super.constrainBoundsRect(proposedBounds) }
         var height = text.frame.height
-        if let layout = text.layoutManager, let container = text.textContainer,
+        if let layout = unsafe text.layoutManager, let container = unsafe text.textContainer,
            layout.firstUnlaidCharacterIndex() >= text.string.utf16.count {
             height = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
         }
@@ -675,15 +681,15 @@ final class WidgetEditorTextView: NSTextView {
     }
 
     func resumeKeys() {
-        while !waitingForCommand, !queuedKeys.isEmpty, window != nil {
+        while !waitingForCommand, !queuedKeys.isEmpty, unsafe window != nil {
             let event = queuedKeys.removeFirst()
             keyDown(with: event)
         }
     }
 }
 
-final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate, NSLayoutManagerDelegate {
-    static var enterReplyTimeout: TimeInterval = 0.25
+@preconcurrency @MainActor final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate, @preconcurrency NSLayoutManagerDelegate {
+    static let enterReplyTimeout: TimeInterval = 0.25
     private struct TextStyle: Equatable {
         let font: NSFont
         let lineHeight: CGFloat
@@ -740,8 +746,8 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
             text.insertionPointColor = spec.color
             text.alignment = spec.alignment
             text.textContainerInset = .zero
-            text.textContainer?.lineFragmentPadding = 0
-            text.textContainer?.widthTracksTextView = true
+            unsafe text.textContainer?.lineFragmentPadding = 0
+            unsafe text.textContainer?.widthTracksTextView = true
             text.isVerticallyResizable = true
             text.autoresizingMask = [.width]
             text.isEditable = !spec.readOnly
@@ -779,7 +785,7 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         super.init()
         field?.delegate = self
         textView?.delegate = self
-        textView?.layoutManager?.delegate = self
+        unsafe textView?.layoutManager?.delegate = self
         applyStyle(spec)
         container.addSubview(view)
         place(spec.frame, clip: spec.clip)
@@ -802,7 +808,7 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         guard let scroll = view as? NSScrollView, let text = textView else { return }
         settingScrollOffset = true
         defer { settingScrollOffset = false }
-        if let layout = text.layoutManager, let container = text.textContainer {
+        if let layout = unsafe text.layoutManager, let container = unsafe text.textContainer {
             layout.ensureLayout(for: container)
             let height = max(scroll.contentView.bounds.height, max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY))
             text.frame = CGRect(origin: .zero, size: CGSize(width: scroll.contentView.bounds.width, height: height))
@@ -857,7 +863,7 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
             text.textColor = spec.color
             text.insertionPointColor = spec.color
             text.defaultParagraphStyle = paragraph
-            text.textStorage?.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.string.utf16.count))
+            unsafe text.textStorage?.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.string.utf16.count))
             var attributes = text.typingAttributes
             attributes[.font] = spec.font
             attributes[.foregroundColor] = spec.color
@@ -878,7 +884,7 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>, lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
         guard let style = textStyle else { return false }
-        baselineOffset.pointee = style.baseline
+        unsafe baselineOffset.pointee = style.baseline
         return true
     }
 
@@ -909,8 +915,8 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
 
     func remove() {
         removing = true
-        if let window = view.window, let responder = window.firstResponder as? NSView, responder === textView || responder.isDescendant(of: view) || (field?.currentEditor() != nil && responder === field?.currentEditor()) {
-            window.makeFirstResponder(container.superview)
+        if let window = unsafe view.window, let responder = window.firstResponder as? NSView, responder === textView || responder.isDescendant(of: view) || (field?.currentEditor() != nil && responder === field?.currentEditor()) {
+            unsafe window.makeFirstResponder(container.superview)
         }
         container.removeFromSuperview()
     }
@@ -1026,10 +1032,11 @@ final class WidgetTextEditor: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     }
 }
 
+@MainActor
 extension WidgetDocumentView {
     func beginEditing(_ spec: WidgetEditorSpec, pointer: (CGPoint, Int)? = nil) {
         endEditing()
-        guard owner != nil, window != nil else {
+        guard owner != nil, unsafe window != nil else {
             toOwner { $0.editorEnded(generation: spec.generation) }
             return
         }
@@ -1055,7 +1062,7 @@ extension WidgetDocumentView {
         formEditor = editor
         addSubview(editor.container)
         if let responder = editor.responder {
-            window?.makeFirstResponder(responder)
+            unsafe window?.makeFirstResponder(responder)
         }
         if let field = editor.field, field.isSelectable, field.currentEditor() == nil {
             field.selectText(nil)

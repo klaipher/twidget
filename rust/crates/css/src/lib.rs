@@ -4,6 +4,7 @@
 //! reads them; floats and doubles are where the C++ has them.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use twidget_cstd::{atof, atoi, format_fixed, strtod};
 use twidget_json::Json;

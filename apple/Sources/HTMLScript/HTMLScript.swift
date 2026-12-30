@@ -1,12 +1,15 @@
 import AppKit
 import Foundation
 import HTMLSandbox
+import Synchronization
 
 public protocol HTMLScriptHost: AnyObject {
     func scriptDidChange(_ script: HTMLScript)
 }
 
-public final class HTMLScript {
+/// Sendable: what other threads read is in `shared`; `host` is set and read on the main thread; everything else
+/// is only touched on the engine's thread.
+public final class HTMLScript: @unchecked Sendable {
     private static let maxTimers = 16
     private static let maxHTMLLength = 256 * 1024
     private static let maxLogLines = 200
@@ -15,11 +18,26 @@ public final class HTMLScript {
     private static let transitions = ["fade", "slide-left", "slide-right", "slide-up", "slide-down", "pop", "move", "none"]
 
     public weak var host: HTMLScriptHost?
-    public static var runtime: HTMLScriptRuntime = JSCScriptRuntime.shared
-    public static var errorMarkup: (_ escapedMessage: String, _ stopped: Bool) -> String = { message, stopped in
-        return "\n<div class=\"lc-script-error\">⚠︎ \(message)\(stopped ? " · <a href=\"chat:restart-script\">↻ Restart</a>" : "")</div>"
+    private struct Configuration {
+        var runtime: HTMLScriptRuntime = JSCScriptRuntime.shared
+        var errorMarkup: @Sendable (String, Bool) -> String = { message, stopped in
+            return "\n<div class=\"lc-script-error\">⚠︎ \(message)\(stopped ? " · <a href=\"chat:restart-script\">↻ Restart</a>" : "")</div>"
+        }
+        var libraryFactories: [String: @Sendable () -> HTMLScriptLibrary] = [:]
     }
-    public static var libraryFactories: [String: () -> HTMLScriptLibrary] = [:]
+    private static let configuration = Mutex(Configuration())
+    public static var runtime: HTMLScriptRuntime {
+        get { configuration.withLock { $0.runtime } }
+        set { configuration.withLock { $0.runtime = newValue } }
+    }
+    public static var errorMarkup: @Sendable (_ escapedMessage: String, _ stopped: Bool) -> String {
+        get { configuration.withLock { $0.errorMarkup } }
+        set { configuration.withLock { $0.errorMarkup = newValue } }
+    }
+    public static var libraryFactories: [String: @Sendable () -> HTMLScriptLibrary] {
+        get { configuration.withLock { $0.libraryFactories } }
+        set { configuration.withLock { $0.libraryFactories = newValue } }
+    }
     public let libraries: [String: HTMLScriptLibrary]
 
     public static func setDisplay(_ display: CGDirectDisplayID) {
@@ -35,16 +53,19 @@ public final class HTMLScript {
     private let staticHTML: String
     private let styles: NSString
 
-    private let lock = NSLock()
-    private var publishedHTML: String
-    private var publishedTransition: String?
-    private var publishedStopped = false
-    private var publishedError: String?
-    private var publishedLog: [String] = []
-    private var publishedLastCall: Double = 0
-    private var publishedTotal: Double = 0
-    private var publishedFrames = 0
-    private var visible = false
+    private struct Shared {
+        var html: String
+        var transition: String?
+        var stopped = false
+        var error: String?
+        var log: [String] = []
+        var lastCall: Double = 0
+        var total: Double = 0
+        var frames = 0
+        var visible = false
+        var started = false
+    }
+    private let shared: Mutex<Shared>
 
     private var context: HTMLScriptContext?
     private var started = false
@@ -93,7 +114,7 @@ public final class HTMLScript {
         self.staticHTML = staticHTML.trimmingCharacters(in: .whitespacesAndNewlines)
         self.styles = HTMLScript.styleBlocks(self.staticHTML) as NSString
         self.html = self.staticHTML as NSString
-        self.publishedHTML = self.staticHTML
+        self.shared = Mutex(Shared(html: self.staticHTML))
     }
 
     public func library<T: HTMLScriptLibrary>(_ type: T.Type) -> T? {
@@ -108,65 +129,47 @@ public final class HTMLScript {
                 }
             }
         }
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedHTML
+        return shared.withLock { $0.html }
     }
 
     public var transition: String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedTransition
+        shared.withLock { $0.transition }
     }
 
     public var isStopped: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedStopped
+        shared.withLock { $0.stopped }
     }
 
     public var errorText: String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedError
+        shared.withLock { $0.error }
     }
 
     public var logLines: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedLog
+        shared.withLock { $0.log }
     }
 
     public var lastCallMilliseconds: Double {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedLastCall
+        shared.withLock { $0.lastCall }
     }
 
     public var totalMilliseconds: Double {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedTotal
+        shared.withLock { $0.total }
     }
 
     public var frameCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return publishedFrames
+        shared.withLock { $0.frames }
     }
 
     private var isStarted: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return startedFlag
+        shared.withLock { $0.started }
     }
-    private var startedFlag = false
 
     public func setVisible(_ visible: Bool) {
-        lock.lock()
-        let changed = self.visible != visible
-        self.visible = visible
-        lock.unlock()
+        let changed = shared.withLock { state in
+            let changed = state.visible != visible
+            state.visible = visible
+            return changed
+        }
         if changed, visible {
             engine.perform { [weak self] in
                 self?.becameVisible()
@@ -175,9 +178,7 @@ public final class HTMLScript {
     }
 
     private var isVisible: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return visible
+        shared.withLock { $0.visible }
     }
 
     public func performAction(_ name: String, value: String?) {
@@ -196,9 +197,7 @@ public final class HTMLScript {
         assert(engine.thread.isCurrent)
         started = true
         starting = true
-        lock.lock()
-        startedFlag = true
-        lock.unlock()
+        shared.withLock { $0.started = true }
         let context = HTMLScript.runtime.makeContext(name: "HTML message", callLimit: HTMLScriptEngine.callLimit)
         self.context = context
         let native: HTMLScriptNativeCall = { [weak self] name, arguments in
@@ -297,13 +296,13 @@ public final class HTMLScript {
         let memoryBefore = engine.footprintBaseline
         let memoryAfter = elapsed > 0.002 ? HTMLScriptEngine.footprint() : 0
         budget.record(kind, cpuMs: elapsed * 1000, now: now())
-        lock.lock()
-        publishedLastCall = elapsed * 1000
-        publishedTotal += elapsed * 1000
-        lock.unlock()
+        shared.withLock { state in
+            state.lastCall = elapsed * 1000
+            state.total += elapsed * 1000
+        }
 
         if failure?.kind == .timeLimit {
-            stop(reason: String(format: "a call ran longer than %.0f ms", HTMLScriptEngine.callLimit * 1000))
+            unsafe stop(reason: String(format: "a call ran longer than %.0f ms", HTMLScriptEngine.callLimit * 1000))
             return nil
         }
         if failure?.kind == .outOfMemory || (memoryAfter > memoryBefore && memoryAfter - memoryBefore > HTMLScriptEngine.memoryLimitBytes) {
@@ -328,9 +327,7 @@ public final class HTMLScript {
         framesWanted = false
         engine.cancelFrames(for: self)
         context = nil
-        lock.lock()
-        publishedStopped = true
-        lock.unlock()
+        shared.withLock { $0.stopped = true }
         publish()
     }
 
@@ -356,19 +353,19 @@ public final class HTMLScript {
         if pendingTransition != nil, CACurrentMediaTime() - pendingTransitionTime > HTMLScript.transitionWindow {
             pendingTransition = nil
         }
-        lock.lock()
-        publishedError = error
-        lock.unlock()
+        let publishedError = error
+        shared.withLock { $0.error = publishedError }
         if html.isEqual(to: self.html as String) {
             return
         }
         let transition = starting ? nil : pendingTransition
         pendingTransition = nil
         self.html = html
-        lock.lock()
-        publishedHTML = html as String
-        publishedTransition = transition
-        lock.unlock()
+        let text = html as String
+        shared.withLock { state in
+            state.html = text
+            state.transition = transition
+        }
         if !starting {
             engine.scriptChanged(self)
         }
@@ -396,7 +393,7 @@ public final class HTMLScript {
         }
         renderScheduled = true
         let wait = max(0, lastRenderTime + engine.frameInterval - CFAbsoluteTimeGetCurrent())
-        let render: () -> Void = { [weak self] in
+        let render: @Sendable () -> Void = { [weak self] in
             guard let self = self else {
                 return
             }
@@ -513,9 +510,7 @@ public final class HTMLScript {
         }
         framesWanted = false
         let more = call("frame") { try context?.invoke("frame", []) ?? .undefined }
-        lock.lock()
-        publishedFrames += 1
-        lock.unlock()
+        shared.withLock { $0.frames += 1 }
         if let more = more, more.isTruthy {
             framesWanted = true
             engine.requestFrame(for: self)
@@ -548,9 +543,8 @@ public final class HTMLScript {
         if log.count > HTMLScript.maxLogLines {
             log.removeFirst(log.count - HTMLScript.maxLogLines)
         }
-        lock.lock()
-        publishedLog = log
-        lock.unlock()
+        let lines = log
+        shared.withLock { $0.log = lines }
     }
 
     private static let scriptBlockRegex = try! NSRegularExpression(pattern: "<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", options: [.caseInsensitive])

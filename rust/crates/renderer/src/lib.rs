@@ -14,6 +14,7 @@
 //! `twidget_ends`'. Every call into them is made where and in the order renderer.cpp makes it.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod container;
 mod engine;

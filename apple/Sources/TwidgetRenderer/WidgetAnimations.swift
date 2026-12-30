@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import WidgetSandboxProtocol
 
 struct CSSKeyframe {
@@ -78,30 +79,26 @@ enum CSSKeyframes {
     }
 }
 
-struct CSSTiming {
+struct CSSTiming: Sendable {
     var breakpoints: [Double] = []
-    let function: (Double) -> Double
+    let function: @Sendable (Double) -> Double
 
     static let linear = CSSTiming { $0 }
     static let ease = CSSTiming.bezier(0.25, 0.1, 0.25, 1)
 
-    private static let parsedLock = NSLock()
-    private static var parsed: [String: CSSTiming?] = [:]
+    private static let parsed = Mutex<[String: CSSTiming?]>([:])
 
     static func parse(_ text: String) -> CSSTiming? {
-        parsedLock.lock()
-        if let cached = parsed[text] {
-            parsedLock.unlock()
+        if let cached = parsed.withLock({ $0[text] }) {
             return cached
         }
-        parsedLock.unlock()
         let timing = parseUncached(text)
-        parsedLock.lock()
-        if parsed.count >= 256 {
-            parsed.removeAll(keepingCapacity: true)
+        parsed.withLock { parsed in
+            if parsed.count >= 256 {
+                parsed.removeAll(keepingCapacity: true)
+            }
+            parsed[text] = .some(timing)
         }
-        parsed[text] = .some(timing)
-        parsedLock.unlock()
         return timing
     }
 
@@ -228,9 +225,9 @@ struct CSSTiming {
     static func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> CSSTiming {
         let cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx
         let cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by
-        func sampleX(_ t: Double) -> Double { return ((ax * t + bx) * t + cx) * t }
-        func sampleY(_ t: Double) -> Double { return ((ay * t + by) * t + cy) * t }
-        func derivativeX(_ t: Double) -> Double { return (3 * ax * t + 2 * bx) * t + cx }
+        @Sendable func sampleX(_ t: Double) -> Double { return ((ax * t + bx) * t + cx) * t }
+        @Sendable func sampleY(_ t: Double) -> Double { return ((ay * t + by) * t + cy) * t }
+        @Sendable func derivativeX(_ t: Double) -> Double { return (3 * ax * t + 2 * bx) * t + cx }
         return CSSTiming { x in
             if x <= 0 {
                 return 0
@@ -595,22 +592,18 @@ enum CSSInterpolate {
         return scaled(a.trimmingCharacters(in: .whitespaces), 1 - t) + " " + scaled(b.trimmingCharacters(in: .whitespaces), t)
     }
 
-    private enum Token {
+    private enum Token: Sendable {
         case number(Double, String)
         case text(String)
     }
 
-    private static let pairLock = NSLock()
-    private static var pairs: [String: ([Token], [Token])?] = [:]
+    private static let pairs = Mutex<[String: ([Token], [Token])?]>([:])
 
     private static func pair(_ a: String, _ b: String) -> ([Token], [Token])? {
         let key = a + "\u{1}" + b
-        pairLock.lock()
-        if let cached = pairs[key] {
-            pairLock.unlock()
+        if let cached = pairs.withLock({ $0[key] }) {
             return cached
         }
-        pairLock.unlock()
         var from = normalizeColors(a)
         var to = normalizeColors(b)
         if from.lowercased() == "none", to.contains("(") {
@@ -628,14 +621,14 @@ enum CSSInterpolate {
             }
         }
         let result: ([Token], [Token])? = left.count == right.count ? (left, right) : nil
-        pairLock.lock()
-        if pairs.count >= 2048 {
-            pairs.removeAll(keepingCapacity: true)
+        pairs.withLock { pairs in
+            if pairs.count >= 2048 {
+                pairs.removeAll(keepingCapacity: true)
+            }
+            if key.utf8.count <= 4096 {
+                pairs.updateValue(result, forKey: key)
+            }
         }
-        if key.utf8.count <= 4096 {
-            pairs.updateValue(result, forKey: key)
-        }
-        pairLock.unlock()
         return result
     }
 
@@ -703,7 +696,7 @@ enum CSSInterpolate {
             let digits = String(fraction)
             return sign + String(whole) + "." + String(repeating: "0", count: width - digits.count) + digits
         }
-        let text = String(format: "%.4f", value).replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
+        let text = unsafe String(format: "%.4f", value).replacingOccurrences(of: "0+$", with: "", options: .regularExpression)
         return text.hasSuffix(".") ? String(text.dropLast()) : text
     }
 

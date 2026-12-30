@@ -2,6 +2,7 @@ import Foundation
 import Metal
 import QuartzCore
 import simd
+import Synchronization
 
 public enum HTML3DLayout {
     public static let header = 160
@@ -42,7 +43,7 @@ public enum HTML3DLayout {
     public static let recordParams = 36
 }
 
-public struct HTML3DStats {
+public struct HTML3DStats: Sendable {
     public let frames: Int
     public let submitted: Int
     public let gpuSeconds: Double
@@ -87,7 +88,8 @@ struct HTML3DDrawUniforms {
     var layout = SIMD4<UInt32>(repeating: 0)
 }
 
-final class HTML3DGPU {
+/// Sendable: the Metal objects are made once in `init` and are thread-safe; what changes is behind `state`.
+final class HTML3DGPU: @unchecked Sendable {
     static let shared: HTML3DGPU? = HTML3DGPU()
 
     static let sampleCount = 4
@@ -100,39 +102,42 @@ final class HTML3DGPU {
     let dummyDepth: MTLTexture
     let shadowSampler: MTLSamplerState
     let memorylessTargets: Bool
-    private let lock = NSLock()
-    private var compiled: Pipelines?
-    private var failed = false
-    private var reserved = 0
+    private struct State {
+        var compiled: Pipelines?
+        var failed = false
+        var reserved = 0
+    }
+    private let state = Mutex(State())
 
-    public static var processBudgetBytes = 512 << 20
+    private static let budget = Atomic<Int>(512 << 20)
+    public static var processBudgetBytes: Int {
+        get { budget.load(ordering: .relaxed) }
+        set { budget.store(newValue, ordering: .relaxed) }
+    }
 
     func reserve(_ bytes: Int) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
         if bytes <= 0 {
             return true
         }
-        if reserved + bytes > HTML3DGPU.processBudgetBytes {
-            return false
+        return state.withLock { state in
+            if state.reserved + bytes > HTML3DGPU.processBudgetBytes {
+                return false
+            }
+            state.reserved += bytes
+            return true
         }
-        reserved += bytes
-        return true
     }
 
     func unreserve(_ bytes: Int) {
-        lock.lock()
-        reserved = max(0, reserved - bytes)
-        lock.unlock()
+        state.withLock { $0.reserved = max(0, $0.reserved - bytes) }
     }
 
     var reservedBytes: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return reserved
+        state.withLock { $0.reserved }
     }
 
-    struct Pipelines {
+    /// Pipeline and depth stencil states are immutable and thread-safe.
+    struct Pipelines: @unchecked Sendable {
         let mesh: MTLRenderPipelineState
         let meshBlend: MTLRenderPipelineState
         let points: MTLRenderPipelineState
@@ -147,7 +152,7 @@ final class HTML3DGPU {
             return nil
         }
         let ones = [Float](repeating: 1, count: 16)
-        guard let dummyBuffer = device.makeBuffer(bytes: ones, length: ones.count * 4, options: .storageModeShared) else {
+        guard let dummyBuffer = unsafe device.makeBuffer(bytes: ones, length: ones.count * 4, options: .storageModeShared) else {
             return nil
         }
         let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: HTML3DGPU.depthFormat, width: 1, height: 1, mipmapped: false)
@@ -178,13 +183,13 @@ final class HTML3DGPU {
     }
 
     var pipelines: Pipelines? {
-        lock.lock()
-        defer { lock.unlock() }
-        if compiled == nil, !failed {
-            compiled = compile()
-            failed = compiled == nil
+        state.withLock { state in
+            if state.compiled == nil, !state.failed {
+                state.compiled = compile()
+                state.failed = state.compiled == nil
+            }
+            return state.compiled
         }
-        return compiled
     }
 
     private func compile() -> Pipelines? {
@@ -245,7 +250,8 @@ final class HTML3DGPU {
     }
 }
 
-public struct HTML3DArray {
+/// A borrowed view of a caller's typed array: valid for the call it is handed to and no longer.
+@safe public struct HTML3DArray {
     public enum Kind {
         case float32
         case uint16
@@ -258,13 +264,19 @@ public struct HTML3DArray {
     public let kind: Kind
 
     public init(pointer: UnsafeRawPointer, length: Int, kind: Kind) {
-        self.pointer = pointer
+        unsafe self.pointer = unsafe pointer
         self.length = length
         self.kind = kind
     }
+
+    /// The bytes, bounds checked, while the caller's array is alive.
+    func withSpan<Result>(_ body: (RawSpan) -> Result) -> Result {
+        let span = unsafe RawSpan(_unsafeStart: pointer, byteCount: max(0, length))
+        return body(span)
+    }
 }
 
-public struct HTML3DLimits {
+public struct HTML3DLimits: Sendable {
     public var maxGeometryBytes = 64 << 20
     public var maxDraws = 4096
     public var maxVertexWork = 6_000_000
@@ -278,8 +290,11 @@ public struct HTML3DLimits {
     public init() {}
 }
 
-public final class HTML3DSession {
-    private struct Geometry {
+/// Sendable: what any thread touches is in `state`; `working`, `ring`, `ringIndex` and the render targets belong
+/// to `renderQueue`; `gpu`, `limits` and `isSupported` never change.
+public final class HTML3DSession: @unchecked Sendable {
+    /// Immutable once made; the buffers are only read after that.
+    private struct Geometry: @unchecked Sendable {
         let positions: MTLBuffer
         let normals: MTLBuffer?
         let colors: MTLBuffer?
@@ -295,7 +310,8 @@ public final class HTML3DSession {
         }
     }
 
-    private struct InstanceSet {
+    /// The buffers go back into use only after the rotation in `InstanceSlots` comes round.
+    private struct InstanceSet: @unchecked Sendable {
         let matrices: MTLBuffer
         let colors: MTLBuffer?
         let count: Int
@@ -337,35 +353,40 @@ public final class HTML3DSession {
 
     public let isSupported: Bool
     public let limits: HTML3DLimits
-    public var onStop: ((String) -> Void)?
+    public var onStop: ((String) -> Void)? {
+        get { state.withLock { $0.onStop } }
+        set { state.withLock { $0.onStop = newValue } }
+    }
     private let gpu: HTML3DGPU?
-    private let lock = NSLock()
-    private var geometries: [Int: Geometry] = [:]
-    private var instanceSets: [Int: InstanceSet] = [:]
-    private var instanceSlots: [Int: InstanceSlots] = [:]
-    private var geometryBytes = 0
-    private var instanceBytes = 0
-    private var statFrames = 0
-    private var statSubmitted = 0
-    private var statGPUSeconds: Double = 0
-    private var statCPUSeconds: Double = 0
-    private var statDraws = 0
-    private var statTriangles = 0
-    private var statMemory = 0
-    private var statRejected = 0
-    private var statClipped = 0
-    private var slowFrames = 0
-    private var stopped: String?
-    private var paused = false
-    private var pending: [Float] = []
-    private var pendingCount = 0
-    private var hasPending = false
-    private var renderScheduled = false
-    private var layer: CAMetalLayer?
-    private var viewportSize: CGSize = .zero
-    private var viewportScale: CGFloat = 2
-    private var radius: CGFloat = 0
-
+    private struct State: @unchecked Sendable {
+        var geometries: [Int: Geometry] = [:]
+        var instanceSets: [Int: InstanceSet] = [:]
+        var instanceSlots: [Int: InstanceSlots] = [:]
+        var geometryBytes = 0
+        var instanceBytes = 0
+        var statFrames = 0
+        var statSubmitted = 0
+        var statGPUSeconds: Double = 0
+        var statCPUSeconds: Double = 0
+        var statDraws = 0
+        var statTriangles = 0
+        var statMemory = 0
+        var statRejected = 0
+        var statClipped = 0
+        var slowFrames = 0
+        var stopped: String?
+        var paused = false
+        var pending: [Float] = []
+        var pendingCount = 0
+        var hasPending = false
+        var renderScheduled = false
+        var layer: CAMetalLayer?
+        var viewportSize: CGSize = .zero
+        var viewportScale: CGFloat = 2
+        var radius: CGFloat = 0
+        var onStop: ((String) -> Void)?
+    }
+    private let state = Mutex(State())
     private let renderQueue = DispatchQueue(label: "HTML3D", qos: .userInteractive)
     private let inFlight = DispatchSemaphore(value: 3)
     private var working: [Float] = []
@@ -395,19 +416,15 @@ public final class HTML3DSession {
     }
 
     deinit {
-        gpu?.unreserve(geometryBytes + instanceBytes + targetBytes)
+        gpu?.unreserve(state.withLock { $0.geometryBytes + $0.instanceBytes } + targetBytes)
     }
 
     public var cornerRadius: CGFloat {
-        lock.lock()
-        defer { lock.unlock() }
-        return radius
+        state.withLock { $0.radius }
     }
 
     public var stopReason: String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return stopped
+        state.withLock { $0.stopped }
     }
 
     public var stats: HTML3DStats {
@@ -415,9 +432,9 @@ public final class HTML3DSession {
         if #available(macOS 10.15, *) {
             gpuTimed = true
         }
-        lock.lock()
-        defer { lock.unlock() }
-        return HTML3DStats(frames: statFrames, submitted: statSubmitted, gpuSeconds: statGPUSeconds, cpuSeconds: statCPUSeconds, gpuTimed: gpuTimed, draws: statDraws, triangles: statTriangles, memoryBytes: statMemory, rejected: statRejected, clipped: statClipped)
+        return state.withLock { s in
+            HTML3DStats(frames: s.statFrames, submitted: s.statSubmitted, gpuSeconds: s.statGPUSeconds, cpuSeconds: s.statCPUSeconds, gpuTimed: gpuTimed, draws: s.statDraws, triangles: s.statTriangles, memoryBytes: s.statMemory, rejected: s.statRejected, clipped: s.statClipped)
+        }
     }
 
     public func makeLayer() -> CAMetalLayer? {
@@ -452,15 +469,16 @@ public final class HTML3DSession {
     }
 
     public func attach(_ layer: CAMetalLayer, size: CGSize, scale: CGFloat) {
-        lock.lock()
-        self.layer = layer
-        viewportSize = size
-        viewportScale = scale
-        let schedule = hasPending && !renderScheduled && !paused
-        if schedule {
-            renderScheduled = true
+        let schedule = state.withLock { s in
+            s.layer = layer
+            s.viewportSize = size
+            s.viewportScale = scale
+            let schedule = s.hasPending && !s.renderScheduled && !s.paused
+            if schedule {
+                s.renderScheduled = true
+            }
+            return schedule
         }
-        lock.unlock()
         if schedule {
             renderQueue.async { [self] in
                 renderLoop()
@@ -469,22 +487,23 @@ public final class HTML3DSession {
     }
 
     public func detach(_ layer: CAMetalLayer) {
-        lock.lock()
-        if self.layer === layer {
-            self.layer = nil
+        state.withLock { s in
+            if s.layer === layer {
+                s.layer = nil
+            }
         }
-        lock.unlock()
     }
 
     public func setPaused(_ value: Bool) {
-        lock.lock()
-        let changed = paused != value
-        paused = value
-        let schedule = !value && hasPending && !renderScheduled && layer != nil
-        if schedule {
-            renderScheduled = true
+        let (changed, schedule) = state.withLock { s in
+            let changed = s.paused != value
+            s.paused = value
+            let schedule = !value && s.hasPending && !s.renderScheduled && s.layer != nil
+            if schedule {
+                s.renderScheduled = true
+            }
+            return (changed, schedule)
         }
-        lock.unlock()
         if changed && value {
             renderQueue.async { [self] in
                 releaseTargets()
@@ -498,21 +517,23 @@ public final class HTML3DSession {
     }
 
     public func stop(_ reason: String) {
-        lock.lock()
-        if stopped != nil {
-            lock.unlock()
+        let stoppedNow: (released: Int, callback: ((String) -> Void)?)? = state.withLock { s in
+            if s.stopped != nil {
+                return nil
+            }
+            s.stopped = reason
+            s.hasPending = false
+            let released = s.geometryBytes + s.instanceBytes
+            s.geometries.removeAll()
+            s.instanceSets.removeAll()
+            s.instanceSlots.removeAll()
+            s.geometryBytes = 0
+            s.instanceBytes = 0
+            return (released, s.onStop)
+        }
+        guard let (released, callback) = stoppedNow else {
             return
         }
-        stopped = reason
-        hasPending = false
-        let released = geometryBytes + instanceBytes
-        geometries.removeAll()
-        instanceSets.removeAll()
-        instanceSlots.removeAll()
-        geometryBytes = 0
-        instanceBytes = 0
-        let callback = onStop
-        lock.unlock()
         gpu?.unreserve(released)
         renderQueue.async { [self] in
             releaseTargets()
@@ -521,18 +542,14 @@ public final class HTML3DSession {
     }
 
     public func viewportInfo() -> [Double] {
-        lock.lock()
-        defer { lock.unlock() }
-        return [Double(viewportSize.width), Double(viewportSize.height), Double(viewportScale)]
+        state.withLock { [Double($0.viewportSize.width), Double($0.viewportSize.height), Double($0.viewportScale)] }
     }
 
     public func configure(radius: Double) {
         guard radius.isFinite else {
             return
         }
-        lock.lock()
-        self.radius = CGFloat(max(0, min(radius, 200)))
-        lock.unlock()
+        state.withLock { $0.radius = CGFloat(max(0, min(radius, 200))) }
     }
 
     private static func count(_ value: Float, upTo limit: Int) -> Int {
@@ -545,35 +562,37 @@ public final class HTML3DSession {
     static func maxIndex(_ bytes: HTML3DArray) -> Int {
         switch bytes.kind {
         case .uint16:
-            let values = bytes.pointer.bindMemory(to: UInt16.self, capacity: bytes.length / 2)
-            var top: UInt16 = 0
-            for i in 0 ..< bytes.length / 2 where values[i] > top {
-                top = values[i]
+            return bytes.withSpan { raw in
+                let values = unsafe Span<UInt16>(_bytes: raw.extracting(first: raw.byteCount & ~1))
+                var top: UInt16 = 0
+                for i in values.indices where values[i] > top {
+                    top = values[i]
+                }
+                return Int(top)
             }
-            return Int(top)
         case .uint32:
-            let values = bytes.pointer.bindMemory(to: UInt32.self, capacity: bytes.length / 4)
-            var top: UInt32 = 0
-            for i in 0 ..< bytes.length / 4 where values[i] > top {
-                top = values[i]
+            return bytes.withSpan { raw in
+                let values = unsafe Span<UInt32>(_bytes: raw.extracting(first: raw.byteCount & ~3))
+                var top: UInt32 = 0
+                for i in values.indices where values[i] > top {
+                    top = values[i]
+                }
+                return Int(top)
             }
-            return Int(top)
         default:
             return Int.max
         }
     }
 
     private func reject() {
-        lock.lock()
-        statRejected += 1
-        lock.unlock()
+        state.withLock { $0.statRejected += 1 }
     }
 
     private func makeBuffer(_ value: HTML3DArray?, expected: HTML3DArray.Kind) -> MTLBuffer? {
         guard let gpu = gpu, let bytes = value, bytes.kind == expected, bytes.length > 0 else {
             return nil
         }
-        return gpu.device.makeBuffer(bytes: bytes.pointer, length: bytes.length, options: .storageModeShared)
+        return unsafe gpu.device.makeBuffer(bytes: bytes.pointer, length: bytes.length, options: .storageModeShared)
     }
 
     @discardableResult
@@ -603,44 +622,48 @@ public final class HTML3DSession {
             indexCount = bytes.length / (bytes.kind == .uint16 ? 2 : 4)
         }
         let total = vertexCount * 12 + (normals == nil ? 0 : vertexCount * 12) + (usesColors && colors != nil ? vertexCount * colorSize * 4 : 0) + indexCount * (indexType == .uint16 ? 2 : 4)
-        lock.lock()
-        let previous = geometries[id]?.bytes ?? 0
-        let fits = geometryBytes + instanceBytes - previous + total <= limits.maxGeometryBytes
-        lock.unlock()
+        let fits = state.withLock { s in
+            let previous = s.geometries[id]?.bytes ?? 0
+            return s.geometryBytes + s.instanceBytes - previous + total <= limits.maxGeometryBytes
+        }
         guard fits, gpu.reserve(total) else {
             reject()
             return false
         }
-        guard let position = gpu.device.makeBuffer(bytes: positions.pointer, length: vertexCount * 12, options: .storageModeShared) else {
+        guard let position = unsafe gpu.device.makeBuffer(bytes: positions.pointer, length: vertexCount * 12, options: .storageModeShared) else {
             gpu.unreserve(total)
             return false
         }
-        let normal = normals.flatMap { gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * 12, options: .storageModeShared) }
-        let color = usesColors ? colors.flatMap { gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * colorSize * 4, options: .storageModeShared) } : nil
-        let indexBuffer = indexCount > 0 ? index.flatMap { gpu.device.makeBuffer(bytes: $0.pointer, length: indexCount * (indexType == .uint16 ? 2 : 4), options: .storageModeShared) } : nil
-        let geometry = Geometry(positions: position, normals: normal, colors: color, colorSize: color == nil ? 0 : UInt32(colorSize), index: indexBuffer, indexType: indexType, vertexCount: vertexCount, indexCount: indexBuffer == nil ? 0 : indexCount, bounds: HTML3DSession.boundingSphere(positions.pointer, vertexCount))
-        lock.lock()
-        if stopped != nil {
-            lock.unlock()
+        let normal = normals.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * 12, options: .storageModeShared) }
+        let color = usesColors ? colors.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: vertexCount * colorSize * 4, options: .storageModeShared) } : nil
+        let indexBuffer = indexCount > 0 ? index.flatMap { unsafe gpu.device.makeBuffer(bytes: $0.pointer, length: indexCount * (indexType == .uint16 ? 2 : 4), options: .storageModeShared) } : nil
+        let geometry = Geometry(positions: position, normals: normal, colors: color, colorSize: color == nil ? 0 : UInt32(colorSize), index: indexBuffer, indexType: indexType, vertexCount: vertexCount, indexCount: indexBuffer == nil ? 0 : indexCount, bounds: HTML3DSession.boundingSphere(positions, vertexCount))
+        let replacedBytes: Int? = state.withLock { s in
+            if s.stopped != nil {
+                return nil
+            }
+            let replaced = s.geometries[id]?.bytes ?? 0
+            s.geometries[id] = geometry
+            s.geometryBytes += geometry.bytes - replaced
+            return replaced
+        }
+        guard let replaced = replacedBytes else {
             gpu.unreserve(total)
             return false
         }
-        let replaced = geometries[id]?.bytes ?? 0
-        geometries[id] = geometry
-        geometryBytes += geometry.bytes - replaced
-        lock.unlock()
         gpu.unreserve(replaced + total - geometry.bytes)
         return true
     }
 
     public func releaseGeometry(id: Int) {
-        lock.lock()
-        var released = 0
-        if let geometry = geometries.removeValue(forKey: id) {
-            released = geometry.bytes
-            geometryBytes -= released
+        let released = state.withLock { s in
+            var released = 0
+            if let geometry = s.geometries.removeValue(forKey: id) {
+                released = geometry.bytes
+                s.geometryBytes -= released
+            }
+            return released
         }
-        lock.unlock()
         gpu?.unreserve(released)
     }
 
@@ -659,56 +682,57 @@ public final class HTML3DSession {
         if let bytes = colorSource, bytes.kind != .float32 || bytes.length < instanceCount * 12 {
             colorSource = nil
         }
-        lock.lock()
-        defer { lock.unlock() }
-        if stopped != nil {
-            return false
-        }
-        var slots = instanceSlots[id] ?? InstanceSlots()
-        let slot = slots.next
-        slots.next = (slot + 1) % slots.matrices.count
-        func fill(_ buffer: MTLBuffer?, _ pointer: UnsafeRawPointer, _ length: Int) -> MTLBuffer? {
-            var target = buffer
-            if target == nil || target!.length < length {
-                let size = length + length / 2
-                let added = size - (buffer?.length ?? 0)
-                guard geometryBytes + instanceBytes + added <= limits.maxGeometryBytes, gpu.reserve(added) else {
-                    return nil
-                }
-                guard let created = gpu.device.makeBuffer(length: size, options: .storageModeShared) else {
-                    gpu.unreserve(added)
-                    return nil
-                }
-                instanceBytes += added
-                target = created
+        return state.withLock { s in
+            if s.stopped != nil {
+                return false
             }
-            target?.contents().copyMemory(from: pointer, byteCount: length)
-            return target
+            var slots = s.instanceSlots[id] ?? InstanceSlots()
+            let slot = slots.next
+            slots.next = (slot + 1) % slots.matrices.count
+            func fill(_ buffer: MTLBuffer?, _ source: HTML3DArray, _ length: Int) -> MTLBuffer? {
+                var target = buffer
+                if (target?.length ?? -1) < length {
+                    let size = length + length / 2
+                    let added = size - (buffer?.length ?? 0)
+                    guard s.geometryBytes + s.instanceBytes + added <= limits.maxGeometryBytes, gpu.reserve(added) else {
+                        return nil
+                    }
+                    guard let created = gpu.device.makeBuffer(length: size, options: .storageModeShared) else {
+                        gpu.unreserve(added)
+                        return nil
+                    }
+                    s.instanceBytes += added
+                    target = created
+                }
+                unsafe target?.contents().copyMemory(from: source.pointer, byteCount: length)
+                return target
+            }
+            guard let matrixBuffer = fill(slots.matrices[slot], source, instanceCount * 64) else {
+                s.statRejected += 1
+                return false
+            }
+            slots.matrices[slot] = matrixBuffer
+            var colorBuffer: MTLBuffer?
+            if let colorSource = colorSource {
+                colorBuffer = fill(slots.colors[slot], colorSource, instanceCount * 12)
+                slots.colors[slot] = colorBuffer
+            }
+            s.instanceSlots[id] = slots
+            s.instanceSets[id] = InstanceSet(matrices: matrixBuffer, colors: colorBuffer, count: instanceCount)
+            return true
         }
-        guard let matrixBuffer = fill(slots.matrices[slot], source.pointer, instanceCount * 64) else {
-            statRejected += 1
-            return false
-        }
-        slots.matrices[slot] = matrixBuffer
-        var colorBuffer: MTLBuffer?
-        if let colorSource = colorSource {
-            colorBuffer = fill(slots.colors[slot], colorSource.pointer, instanceCount * 12)
-            slots.colors[slot] = colorBuffer
-        }
-        instanceSlots[id] = slots
-        instanceSets[id] = InstanceSet(matrices: matrixBuffer, colors: colorBuffer, count: instanceCount)
-        return true
     }
 
     public func releaseInstances(id: Int) {
-        lock.lock()
-        instanceSets.removeValue(forKey: id)
-        var released = 0
-        if let slots = instanceSlots.removeValue(forKey: id) {
-            released = (slots.matrices + slots.colors).reduce(0) { $0 + ($1?.length ?? 0) }
-            instanceBytes -= released
+        let released = state.withLock { s in
+            s.instanceSets.removeValue(forKey: id)
+            var released = 0
+            if let slots = s.instanceSlots.removeValue(forKey: id) {
+                released = (slots.matrices + slots.colors).reduce(0) { $0 + ($1?.length ?? 0) }
+                s.instanceBytes -= released
+            }
+            return released
         }
-        lock.unlock()
         gpu?.unreserve(released)
     }
 
@@ -720,25 +744,25 @@ public final class HTML3DSession {
         if floats < HTML3DLayout.header {
             return
         }
-        lock.lock()
-        if stopped != nil {
-            lock.unlock()
-            return
+        let schedule = state.withLock { s in
+            if s.stopped != nil {
+                return false
+            }
+            if s.pending.count < floats {
+                s.pending = [Float](repeating: 0, count: max(floats, s.pending.count * 2))
+            }
+            s.pending.withUnsafeMutableBytes { target in
+                unsafe target.baseAddress!.copyMemory(from: bytes.pointer, byteCount: floats * 4)
+            }
+            s.pendingCount = floats
+            s.hasPending = true
+            s.statSubmitted += 1
+            let schedule = !s.renderScheduled && s.layer != nil && !s.paused
+            if schedule {
+                s.renderScheduled = true
+            }
+            return schedule
         }
-        if pending.count < floats {
-            pending = [Float](repeating: 0, count: max(floats, pending.count * 2))
-        }
-        pending.withUnsafeMutableBytes { target in
-            target.baseAddress!.copyMemory(from: bytes.pointer, byteCount: floats * 4)
-        }
-        pendingCount = floats
-        hasPending = true
-        statSubmitted += 1
-        let schedule = !renderScheduled && layer != nil && !paused
-        if schedule {
-            renderScheduled = true
-        }
-        lock.unlock()
         if schedule {
             renderQueue.async { [self] in
                 renderLoop()
@@ -751,17 +775,9 @@ public final class HTML3DSession {
             return nil
         }
         return renderQueue.sync { () -> [UInt8]? in
-            lock.lock()
-            guard hasPending, stopped == nil else {
-                lock.unlock()
+            guard let (count, geometries, instanceSets) = takeFrame() else {
                 return nil
             }
-            swap(&pending, &working)
-            let count = pendingCount
-            hasPending = false
-            let geometries = self.geometries
-            let instanceSets = self.instanceSets
-            lock.unlock()
             let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: HTML3DGPU.colorFormat, width: width, height: height, mipmapped: false)
             desc.usage = [.renderTarget]
             desc.storageMode = .private
@@ -780,25 +796,39 @@ public final class HTML3DSession {
             }
             commandBuffer.commit()
             commandBuffer.waitUntilCompleted()
-            let pointer = readback.contents().bindMemory(to: UInt8.self, capacity: width * height * 4)
-            return Array(UnsafeBufferPointer(start: pointer, count: width * height * 4))
+            let pointer = unsafe readback.contents().bindMemory(to: UInt8.self, capacity: width * height * 4)
+            return unsafe Array(UnsafeBufferPointer(start: pointer, count: width * height * 4))
+        }
+    }
+
+    private typealias Frame = (count: Int, geometries: [Int: Geometry], instanceSets: [Int: InstanceSet])
+
+    /// Hands the pending frame to `renderQueue`: the float buffers change places.
+    private static func take(_ s: inout State, _ working: inout [Float]) -> Frame {
+        swap(&s.pending, &working)
+        s.hasPending = false
+        return (s.pendingCount, s.geometries, s.instanceSets)
+    }
+
+    private func takeFrame() -> Frame? {
+        state.withLock { s in
+            s.hasPending && s.stopped == nil ? Self.take(&s, &working) : nil
         }
     }
 
     private func renderLoop() {
         while true {
-            lock.lock()
-            guard hasPending, stopped == nil, !paused, let layer = layer else {
-                renderScheduled = false
-                lock.unlock()
+            let next: (frame: Frame, layer: CAMetalLayer)? = state.withLock { s in
+                guard s.hasPending, s.stopped == nil, !s.paused, let layer = s.layer else {
+                    s.renderScheduled = false
+                    return nil
+                }
+                return (Self.take(&s, &working), layer)
+            }
+            guard let (frame, layer) = next else {
                 return
             }
-            swap(&pending, &working)
-            let count = pendingCount
-            hasPending = false
-            let geometries = self.geometries
-            let instanceSets = self.instanceSets
-            lock.unlock()
+            let (count, geometries, instanceSets) = frame
             inFlight.wait()
             let committed = autoreleasepool { () -> Bool in
                 guard gpu != nil, let drawable = layer.nextDrawable(), let commandBuffer = queue?.makeCommandBuffer() else {
@@ -825,28 +855,30 @@ public final class HTML3DSession {
             return false
         }
         let cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        return working.withUnsafeBufferPointer { buffer -> Bool in
-            let f = buffer.baseAddress!
+        let frameFloats = working
+        return { () -> Bool in
+            let f = frameFloats.span
             var uniforms = HTML3DFrameUniforms()
             let remap = simd_float4x4(columns: (SIMD4<Float>(1, 0, 0, 0), SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(0, 0, 0.5, 0), SIMD4<Float>(0, 0, 0.5, 1)))
-            uniforms.view = HTML3DSession.matrix(f + HTML3DLayout.view)
-            uniforms.projection = remap * HTML3DSession.matrix(f + HTML3DLayout.projection)
-            uniforms.shadowViewProjection = remap * HTML3DSession.matrix(f + HTML3DLayout.shadowViewProjection)
-            uniforms.cameraPosition = HTML3DSession.vector(f + HTML3DLayout.camera, 1)
-            uniforms.ambient = HTML3DSession.vector(f + HTML3DLayout.ambient, 0)
-            uniforms.hemiSky = HTML3DSession.vector(f + HTML3DLayout.hemiSky, f[HTML3DLayout.hemiSky + 3])
-            uniforms.hemiGround = HTML3DSession.vector(f + HTML3DLayout.hemiGround, 0)
-            uniforms.hemiDirection = HTML3DSession.vector(f + HTML3DLayout.hemiDirection, 0)
-            uniforms.directionalColor = HTML3DSession.vector(f + HTML3DLayout.directionalColor, f[HTML3DLayout.directionalColor + 3])
-            uniforms.directionalDirection = HTML3DSession.vector(f + HTML3DLayout.directionalDirection, 0)
+            uniforms.view = HTML3DSession.matrix(f, HTML3DLayout.view)
+            uniforms.projection = remap * HTML3DSession.matrix(f, HTML3DLayout.projection)
+            uniforms.shadowViewProjection = remap * HTML3DSession.matrix(f, HTML3DLayout.shadowViewProjection)
+            uniforms.cameraPosition = HTML3DSession.vector(f, HTML3DLayout.camera, 1)
+            uniforms.ambient = HTML3DSession.vector(f, HTML3DLayout.ambient, 0)
+            uniforms.hemiSky = HTML3DSession.vector(f, HTML3DLayout.hemiSky, f[HTML3DLayout.hemiSky + 3])
+            uniforms.hemiGround = HTML3DSession.vector(f, HTML3DLayout.hemiGround, 0)
+            uniforms.hemiDirection = HTML3DSession.vector(f, HTML3DLayout.hemiDirection, 0)
+            uniforms.directionalColor = HTML3DSession.vector(f, HTML3DLayout.directionalColor, f[HTML3DLayout.directionalColor + 3])
+            uniforms.directionalDirection = HTML3DSession.vector(f, HTML3DLayout.directionalDirection, 0)
             uniforms.shadowParams = SIMD4<Float>(f[HTML3DLayout.shadow], f[HTML3DLayout.shadow + 1], f[HTML3DLayout.shadow + 2], f[HTML3DLayout.shadow + 3])
             uniforms.fogColor = SIMD4<Float>(f[HTML3DLayout.fog], f[HTML3DLayout.fog + 1], f[HTML3DLayout.fog + 2], f[HTML3DLayout.fog + 3])
             uniforms.fogParams = SIMD4<Float>(f[HTML3DLayout.fogParams], f[HTML3DLayout.fogParams + 1], f[HTML3DLayout.fogParams + 2], 0)
             let lightCount = HTML3DSession.count(f[HTML3DLayout.lightCount], upTo: HTML3DLayout.maxLights)
-            var positions = [SIMD4<Float>](repeating: .init(repeating: 0), count: 4)
+            var positions = InlineArray<4, SIMD4<Float>>(repeating: .init(repeating: 0))
             var colors = positions, directions = positions, cones = positions
             for i in 0 ..< lightCount {
-                let l = f + HTML3DLayout.lights + i * 16
+                let start = HTML3DLayout.lights + i * 16
+                let l = f.extracting(start ..< start + 16)
                 positions[i] = SIMD4<Float>(l[0], l[1], l[2], l[3])
                 colors[i] = SIMD4<Float>(l[4], l[5], l[6], l[7])
                 directions[i] = SIMD4<Float>(l[8], l[9], l[10], l[11])
@@ -866,10 +898,11 @@ public final class HTML3DSession {
             var clipped = 0
             let view = uniforms.view
             let shadowsActive = uniforms.shadowParams.w > 0.5 && uniforms.directionalColor.w > 0.5
-            let viewPlanes = HTML3DSession.planes(HTML3DSession.matrix(f + HTML3DLayout.projection) * view)
-            let shadowPlanes = HTML3DSession.planes(HTML3DSession.matrix(f + HTML3DLayout.shadowViewProjection))
+            let viewPlanes = HTML3DSession.planes(HTML3DSession.matrix(f, HTML3DLayout.projection) * view)
+            let shadowPlanes = HTML3DSession.planes(HTML3DSession.matrix(f, HTML3DLayout.shadowViewProjection))
             for r in 0 ..< recordCount {
-                let p = f + HTML3DLayout.header + r * HTML3DLayout.record
+                let first = HTML3DLayout.header + r * HTML3DLayout.record
+                let p = f.extracting(first ..< first + HTML3DLayout.record)
                 let geometryId = HTML3DSession.count(p[HTML3DLayout.recordGeometry], upTo: Int(Int32.max))
                 guard let geometry = geometries[geometryId] else {
                     continue
@@ -883,7 +916,7 @@ public final class HTML3DSession {
                 if drawCount <= 0 {
                     continue
                 }
-                let matrix = HTML3DSession.matrix(p + HTML3DLayout.recordMatrix)
+                let matrix = HTML3DSession.matrix(p, HTML3DLayout.recordMatrix)
                 let instanceId = HTML3DSession.count(p[HTML3DLayout.recordInstances], upTo: Int(Int32.max))
                 let transparent = materialFlags & 1 != 0
                 let receive = flags & 2 != 0
@@ -971,11 +1004,11 @@ public final class HTML3DSession {
                 return false
             }
             var offset = 0
-            let targetBytes = instanceBuffer.contents()
+            let targetBytes = unsafe instanceBuffer.contents()
             for index in batches.indices where batches[index].instanceSet == nil {
                 batches[index].instanceOffset = offset
                 batches[index].matrices.withUnsafeBytes { bytes in
-                    (targetBytes + offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                    unsafe (targetBytes + offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
                 }
                 offset += batches[index].matrices.count * 64
             }
@@ -1003,7 +1036,7 @@ public final class HTML3DSession {
                     encoder.setDepthStencilState(pipelines.shadowDepth)
                     encoder.setFrontFacing(.counterClockwise)
                     encoder.setDepthBias(0, slopeScale: 1.5, clamp: 0.02)
-                    encoder.setVertexBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 6)
+                    unsafe encoder.setVertexBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 6)
                     for batch in batches where batch.shadow && batch.primitive == 0 {
                         var draw = batch.draw
                         let side = (batch.materialFlags >> 4) & 3
@@ -1014,7 +1047,7 @@ public final class HTML3DSession {
                         } else {
                             encoder.setVertexBuffer(instanceBuffer, offset: batch.instanceOffset, index: 3)
                         }
-                        encoder.setVertexBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 5)
+                        unsafe encoder.setVertexBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 5)
                         HTML3DSession.draw(encoder, batch: batch, type: .triangle)
                     }
                     encoder.endEncoding()
@@ -1039,8 +1072,8 @@ public final class HTML3DSession {
                 return false
             }
             encoder.setFrontFacing(.counterClockwise)
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 6)
-            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 1)
+            unsafe encoder.setVertexBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 6)
+            unsafe encoder.setFragmentBytes(&uniforms, length: MemoryLayout<HTML3DFrameUniforms>.stride, index: 1)
             encoder.setFragmentTexture(shadowTexture, index: 0)
             encoder.setFragmentSamplerState(gpu.shadowSampler, index: 0)
             let opaque = batches.filter { $0.main && $0.materialFlags & 1 == 0 }
@@ -1070,8 +1103,8 @@ public final class HTML3DSession {
                     encoder.setVertexBuffer(gpu.dummyBuffer, offset: 0, index: 4)
                 }
                 var draw = batch.draw
-                encoder.setVertexBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 5)
-                encoder.setFragmentBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 0)
+                unsafe encoder.setVertexBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 5)
+                unsafe encoder.setFragmentBytes(&draw, length: MemoryLayout<HTML3DDrawUniforms>.stride, index: 0)
                 let type: MTLPrimitiveType = batch.primitive == 1 ? .line : batch.primitive == 2 ? .lineStrip : points ? .point : .triangle
                 HTML3DSession.draw(encoder, batch: batch, type: type)
             }
@@ -1088,36 +1121,37 @@ public final class HTML3DSession {
             var memory = ring.reduce(0) { $0 + ($1?.length ?? 0) } + width * height * 4 * 3
             memory += (colorTarget?.allocatedSize ?? 0) + (depthTarget?.allocatedSize ?? 0) + (shadowMap?.allocatedSize ?? 0)
             let cpuSeconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1_000_000_000
-            lock.lock()
-            statCPUSeconds += cpuSeconds
-            statDraws = opaque.count + transparent.count
-            statTriangles = triangles
-            statClipped += clipped
-            statMemory = memory + geometryBytes + instanceBytes
-            lock.unlock()
+            state.withLock { s in
+                s.statCPUSeconds += cpuSeconds
+                s.statDraws = opaque.count + transparent.count
+                s.statTriangles = triangles
+                s.statClipped += clipped
+                s.statMemory = memory + s.geometryBytes + s.instanceBytes
+            }
             return true
-        }
+        }()
     }
 
     func recordCompleted(gpuSeconds: Double, failed: Bool) {
         let milliseconds = gpuSeconds * 1000
-        var reason: String?
-        lock.lock()
-        statFrames += 1
-        statGPUSeconds += gpuSeconds
-        if failed {
-            reason = "the GPU rejected a frame"
-        } else if milliseconds > limits.hungFrameMilliseconds {
-            reason = String(format: "one frame took %.0f ms of GPU time", milliseconds)
-        } else if milliseconds > limits.slowFrameMilliseconds {
-            slowFrames += 1
-            if slowFrames >= limits.slowFramesToStop {
-                reason = String(format: "%d frames in a row took over %.0f ms of GPU time", slowFrames, limits.slowFrameMilliseconds)
+        let reason: String? = state.withLock { s in
+            var reason: String?
+            s.statFrames += 1
+            s.statGPUSeconds += gpuSeconds
+            if failed {
+                reason = "the GPU rejected a frame"
+            } else if milliseconds > limits.hungFrameMilliseconds {
+                reason = unsafe String(format: "one frame took %.0f ms of GPU time", milliseconds)
+            } else if milliseconds > limits.slowFrameMilliseconds {
+                s.slowFrames += 1
+                if s.slowFrames >= limits.slowFramesToStop {
+                    reason = unsafe String(format: "%d frames in a row took over %.0f ms of GPU time", s.slowFrames, limits.slowFrameMilliseconds)
+                }
+            } else {
+                s.slowFrames = 0
             }
-        } else {
-            slowFrames = 0
+            return reason
         }
-        lock.unlock()
         if let reason = reason {
             stop(reason)
         }
@@ -1205,16 +1239,23 @@ public final class HTML3DSession {
         return shadowMap
     }
 
-    private static func matrix(_ p: UnsafePointer<Float>) -> simd_float4x4 {
+    private static func matrix(_ floats: Span<Float>, _ offset: Int) -> simd_float4x4 {
+        let p = floats.extracting(offset ..< offset + 16)
         return simd_float4x4(columns: (SIMD4<Float>(p[0], p[1], p[2], p[3]), SIMD4<Float>(p[4], p[5], p[6], p[7]), SIMD4<Float>(p[8], p[9], p[10], p[11]), SIMD4<Float>(p[12], p[13], p[14], p[15])))
     }
 
-    private static func vector(_ p: UnsafePointer<Float>, _ w: Float) -> SIMD4<Float> {
-        return SIMD4<Float>(p[0], p[1], p[2], w)
+    private static func vector(_ p: Span<Float>, _ offset: Int, _ w: Float) -> SIMD4<Float> {
+        return SIMD4<Float>(p[offset], p[offset + 1], p[offset + 2], w)
     }
 
-    static func boundingSphere(_ pointer: UnsafeRawPointer, _ count: Int) -> SIMD4<Float> {
-        let p = pointer.bindMemory(to: Float.self, capacity: count * 3)
+    /// `positions` holds at least `count` float triples.
+    static func boundingSphere(_ positions: HTML3DArray, _ count: Int) -> SIMD4<Float> {
+        positions.withSpan { raw in
+            unsafe boundingSphere(Span<Float>(_bytes: raw.extracting(first: count * 12)), count)
+        }
+    }
+
+    private static func boundingSphere(_ p: Span<Float>, _ count: Int) -> SIMD4<Float> {
         var low = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var high = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for i in 0 ..< count {

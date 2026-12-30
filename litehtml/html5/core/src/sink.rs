@@ -111,7 +111,8 @@ impl Sink {
     fn detach(nodes: &mut [Node], child: usize) {
         if let Some(parent) = nodes[child].parent.take() {
             let list = &mut nodes[parent].children;
-            if let Some(i) = list.iter().position(|&c| c == child) {
+            // From the end, as below: the parser moves what it added last.
+            if let Some(i) = list.iter().rposition(|&c| c == child) {
                 list.remove(i);
             }
         }
@@ -256,13 +257,14 @@ impl TreeSink for Sink {
         let (parent, index) = {
             let nodes = self.nodes.borrow();
             let Some(parent) = nodes[*sibling].parent else { return };
-            let Some(index) = nodes[parent].children.iter().position(|c| c == sibling) else { return };
+            // From the end: `sibling` is the open table, nearly always the last child.
+            let Some(index) = nodes[parent].children.iter().rposition(|c| c == sibling) else { return };
             (parent, index)
         };
         if let NodeOrText::AppendNode(node) = &new_node {
             let nodes = self.nodes.borrow();
             if nodes[*node].parent == Some(parent) {
-                let old = nodes[parent].children.iter().position(|c| c == node);
+                let old = nodes[parent].children.iter().rposition(|c| c == node);
                 drop(nodes);
                 let target = match old {
                     Some(o) if o < index => index - 1,
@@ -317,6 +319,23 @@ struct Wrap {
     marks: RefCell<Vec<Mark>>,
 }
 
+impl Wrap {
+    /// A start tag whose element would lie below `max_depth`. It is ignored, as the gumbo parser ignores it: such an
+    /// element is not in the result anyway, and the stack of open elements stays short. An HTML element whose content is text goes through, because the
+    /// tokenizer must still read its content as text; it nests no deeper.
+    fn too_deep(&self, token: &Token) -> bool {
+        let Token::TagToken(tag) = token else { return false };
+        if tag.kind != TagKind::StartTag || self.tb.open_element_count() < self.tb.sink.limits.max_depth {
+            return false;
+        }
+        let text_only = matches!(
+            &*tag.name,
+            "script" | "style" | "textarea" | "title" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext"
+        );
+        !text_only || self.tb.adjusted_current_node_present_but_not_in_html_namespace()
+    }
+}
+
 impl TokenSink for Wrap {
     type Handle = usize;
 
@@ -362,6 +381,12 @@ impl TokenSink for Wrap {
         let markup = matches!(token, Token::TagToken(_) | Token::CommentToken(_) | Token::DoctypeToken(_));
         if !markup {
             self.tb.sink.run.set(self.marks.borrow().len() as u32);
+        }
+        if self.too_deep(&token) {
+            self.tb.sink.truncated.set(true);
+            self.tb.sink.pending.set(None);
+            self.tb.sink.run.set(self.marks.borrow().len() as u32);
+            return TokenSinkResult::Continue;
         }
         let result = self.tb.process_token(token, line_number);
         self.tb.sink.pending.set(None);

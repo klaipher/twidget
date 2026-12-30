@@ -23,7 +23,7 @@ public final class MagicMoveStage {
         }
 
         func flattened(onto components: [CGFloat]) -> Snapshot {
-            guard components.count == 4, components[3] >= 1, let color = CGColor(colorSpace: MagicMoveFill.space, components: components), let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? MagicMoveFill.space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+            guard components.count == 4, components[3] >= 1, let color = unsafe CGColor(colorSpace: MagicMoveFill.space, components: components), let ctx = unsafe CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? MagicMoveFill.space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
                 return self
             }
             let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -214,6 +214,11 @@ public final class MagicMoveStage {
     private var retired: (time: CFTimeInterval, flights: [String: Flight])?
     private var generation = 0
     public var onFinish: (() -> Void)?
+    /// Runs a block later on the executor that plays the stage: the stage's state is only touched there.
+    public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
+    }
     public var clock: () -> CFTimeInterval = CACurrentMediaTime
     public var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -331,7 +336,7 @@ public final class MagicMoveStage {
             order.append(key)
         }
         CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + MagicMoveStage.duration) { [weak self] in
+        scheduleAfter(MagicMoveStage.duration) { [weak self] in
             guard let self = self, self.generation == current else {
                 return
             }
@@ -370,7 +375,7 @@ public final class MagicMoveStage {
         if !flights.isEmpty {
             let current = generation
             retired = (clock(), flights)
-            DispatchQueue.main.asyncAfter(deadline: .now() + MagicMoveMotion.matchWindow) { [weak self] in
+            scheduleAfter(MagicMoveMotion.matchWindow) { [weak self] in
                 if let self = self, self.generation == current {
                     self.retired = nil
                 }
@@ -453,7 +458,7 @@ public final class MagicMoveStage {
         let factor = flight.scaleFactor(at: time)
         let ink = MagicMoveGeometry.pixelAligned(factor == 1 ? outer : MagicMoveGeometry.scaledAboutCenter(outer, factor: factor), scale: scale)
         let pw = Int((ink.width * scale).rounded()), ph = Int((ink.height * scale).rounded())
-        guard pw > 0, ph > 0, pw * ph <= MagicMoveStage.maxPixels, let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: flight.pieces.last?.snapshot.image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard pw > 0, ph > 0, pw * ph <= MagicMoveStage.maxPixels, let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: flight.pieces.last?.snapshot.image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         ctx.translateBy(x: 0, y: CGFloat(ph))
@@ -731,7 +736,7 @@ public final class MagicMoveStage {
 
     static func maskImage(_ image: CGImage, slice: CGSize, size: CGSize, scale: CGFloat) -> CGImage? {
         let pw = Int(ceil(size.width * scale)), ph = Int(ceil(size.height * scale))
-        guard pw > 0, ph > 0, let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? MagicMoveFill.space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard pw > 0, ph > 0, let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? MagicMoveFill.space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         ctx.setBlendMode(.copy)
@@ -749,7 +754,7 @@ public final class MagicMoveStage {
     static func clipPath(_ rect: CGRect, radius: CGFloat, corners: MagicMoveCorners) -> CGPath {
         let r = min(radius, rect.width / 2, rect.height / 2)
         guard r > 0 else {
-            return CGPath(rect: rect, transform: nil)
+            return unsafe CGPath(rect: rect, transform: nil)
         }
         let rounded = corners.rounded
         let path = CGMutablePath()

@@ -65,12 +65,20 @@ enum CanvasName: UInt8 {
         return table
     }()
 
-    static func lookup(_ bytes: UnsafeBufferPointer<UInt8>) -> CanvasName {
-        guard bytes.count < byLength.count, let base = bytes.baseAddress else {
+    static func lookup(_ bytes: Span<UInt8>) -> CanvasName {
+        let count = bytes.count
+        guard count > 0, count < byLength.count else {
             return .none
         }
-        for (candidate, name) in byLength[bytes.count] where candidate[0] == base[0] && candidate.withUnsafeBufferPointer({ memcmp($0.baseAddress!, base, bytes.count) == 0 }) {
-            return name
+        for (candidate, name) in byLength[count] {
+            let other = candidate.span
+            var k = 0
+            while k < count && other[k] == bytes[k] {
+                k += 1
+            }
+            if k == count {
+                return name
+            }
         }
         return .none
     }
@@ -262,23 +270,18 @@ struct CanvasStream {
 
     static func canvasOps(json: String) -> [(id: Int, stream: CanvasStream)]? {
         var text = json
-        return text.withUTF8 { bytes -> [(id: Int, stream: CanvasStream)]? in
-            var scanner = CanvasJSONScanner(bytes)
-            return scanner.message()
-        }
+        text.makeContiguousUTF8()
+        var scanner = CanvasJSONScanner()
+        return scanner.message(text.utf8Span.span)
     }
 }
 
+/// The cursor over one message; the bytes are handed to every step as a `Span`.
 struct CanvasJSONScanner {
-    private let p: UnsafeBufferPointer<UInt8>
     private var i = 0
     private static let pow10: [Double] = (0...308).map { Double("1e\($0)")! }
 
-    init(_ bytes: UnsafeBufferPointer<UInt8>) {
-        p = bytes
-    }
-
-    private mutating func ws() {
+    private mutating func ws(_ p: Span<UInt8>) {
         while i < p.count {
             let c = p[i]
             if c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 {
@@ -289,8 +292,8 @@ struct CanvasJSONScanner {
         }
     }
 
-    private mutating func eat(_ c: UInt8) -> Bool {
-        ws()
+    private mutating func eat(_ p: Span<UInt8>, _ c: UInt8) -> Bool {
+        ws(p)
         if i < p.count && p[i] == c {
             i += 1
             return true
@@ -298,22 +301,21 @@ struct CanvasJSONScanner {
         return false
     }
 
-    private mutating func peek() -> UInt8? {
-        ws()
+    private mutating func peek(_ p: Span<UInt8>) -> UInt8? {
+        ws(p)
         return i < p.count ? p[i] : nil
     }
 
-    private mutating func rawString() -> UnsafeBufferPointer<UInt8>? {
-        guard eat(0x22) else {
+    private mutating func rawString(_ p: Span<UInt8>) -> Range<Int>? {
+        guard eat(p, 0x22) else {
             return nil
         }
         let start = i
         while i < p.count {
             let c = p[i]
             if c == 0x22 {
-                let slice = UnsafeBufferPointer(rebasing: p[start..<i])
                 i += 1
-                return slice
+                return start..<(i - 1)
             }
             if c == 0x5C || c < 0x20 {
                 return nil
@@ -323,26 +325,30 @@ struct CanvasJSONScanner {
         return nil
     }
 
-    private mutating func string() -> String? {
-        guard let raw = rawString() else {
+    private mutating func string(_ p: Span<UInt8>) -> String? {
+        // The bytes are a slice of a Swift string cut at ASCII quotes, so they are valid UTF-8.
+        guard let raw = rawString(p), let text = try? UTF8Span(validating: p.extracting(raw)) else {
             return nil
         }
-        return String(decoding: raw, as: UTF8.self)
+        return String(copying: text)
     }
 
-    private static func equals(_ raw: UnsafeBufferPointer<UInt8>, _ text: StaticString) -> Bool {
-        guard raw.count == text.utf8CodeUnitCount else {
+    private static func equals(_ p: Span<UInt8>, _ raw: Range<Int>, _ text: String) -> Bool {
+        guard raw.count == text.utf8.count else {
             return false
         }
-        let other = text.utf8Start
-        for k in 0..<raw.count where raw[k] != other[k] {
-            return false
+        var k = raw.lowerBound
+        for byte in text.utf8 {
+            if p[k] != byte {
+                return false
+            }
+            k += 1
         }
         return true
     }
 
-    private mutating func number() -> Double? {
-        ws()
+    private mutating func number(_ p: Span<UInt8>) -> Double? {
+        ws(p)
         var negative = false
         if i < p.count && p[i] == 0x2D {
             negative = true
@@ -426,75 +432,71 @@ struct CanvasJSONScanner {
         return negative ? -value : value
     }
 
-    private mutating func literal(_ text: StaticString) -> Bool {
-        ws()
-        let count = text.utf8CodeUnitCount
-        guard i + count <= p.count else {
-            return false
-        }
-        let other = text.utf8Start
-        for k in 0..<count where p[i + k] != other[k] {
+    private mutating func literal(_ p: Span<UInt8>, _ text: String) -> Bool {
+        ws(p)
+        let count = text.utf8.count
+        guard i + count <= p.count, CanvasJSONScanner.equals(p, i..<(i + count), text) else {
             return false
         }
         i += count
         return true
     }
 
-    private mutating func value() -> CanvasArg? {
-        guard let c = peek() else {
+    private mutating func value(_ p: Span<UInt8>) -> CanvasArg? {
+        guard let c = peek(p) else {
             return nil
         }
         switch c {
         case 0x22:
-            return string().map { .string($0) }
+            return string(p).map { .string($0) }
         case 0x74:
-            return literal("true") ? .number(1) : nil
+            return literal(p, "true") ? .number(1) : nil
         case 0x66:
-            return literal("false") ? .number(0) : nil
+            return literal(p, "false") ? .number(0) : nil
         case 0x6E:
-            return literal("null") ? .other : nil
+            return literal(p, "null") ? .other : nil
         case 0x5B:
             i += 1
             var list: [Double] = []
-            if eat(0x5D) {
+            if eat(p, 0x5D) {
                 return .list(list)
             }
             repeat {
-                guard list.count < 4096, let v = number() else {
+                guard list.count < 4096, let v = number(p) else {
                     return nil
                 }
                 list.append(v)
-            } while eat(0x2C)
-            return eat(0x5D) ? .list(list) : nil
+            } while eat(p, 0x2C)
+            return eat(p, 0x5D) ? .list(list) : nil
         case 0x7B:
             i += 1
-            guard let key = rawString(), eat(0x3A), let v = number(), eat(0x7D) else {
+            guard let key = rawString(p), eat(p, 0x3A), let v = number(p), eat(p, 0x7D) else {
                 return nil
             }
             let ref = WidgetCanvas.int(v)
-            if CanvasJSONScanner.equals(key, "g") {
+            if CanvasJSONScanner.equals(p, key, "g") {
                 return .gradient(ref)
             }
-            if CanvasJSONScanner.equals(key, "p") {
+            if CanvasJSONScanner.equals(p, key, "p") {
                 return .path(ref)
             }
-            if CanvasJSONScanner.equals(key, "n") {
+            if CanvasJSONScanner.equals(p, key, "n") {
                 return .node(ref)
             }
             return .other
         default:
-            return number().map { .number($0) }
+            return number(p).map { .number($0) }
         }
     }
 
-    private mutating func command(into stream: inout CanvasStream) -> Bool {
-        guard eat(0x5B), let kindText = rawString() else {
+    private mutating func command(_ p: Span<UInt8>, into stream: inout CanvasStream) -> Bool {
+        guard eat(p, 0x5B), let kindText = rawString(p) else {
             return false
         }
         let kind: CanvasOpKind?
         switch kindText.count {
         case 1:
-            switch kindText[0] {
+            switch p[kindText.lowerBound] {
             case 0x63: kind = .call
             case 0x73: kind = .set
             case 0x72: kind = .resize
@@ -502,11 +504,11 @@ struct CanvasJSONScanner {
             default: kind = nil
             }
         case 2:
-            if kindText[0] == 0x67 && kindText[1] == 0x73 {
+            if p[kindText.lowerBound] == 0x67 && p[kindText.lowerBound + 1] == 0x73 {
                 kind = .gradientStop
-            } else if kindText[0] == 0x70 && kindText[1] == 0x6E {
+            } else if p[kindText.lowerBound] == 0x70 && p[kindText.lowerBound + 1] == 0x6E {
                 kind = .pathNew
-            } else if kindText[0] == 0x70 && kindText[1] == 0x63 {
+            } else if p[kindText.lowerBound] == 0x70 && p[kindText.lowerBound + 1] == 0x63 {
                 kind = .pathCall
             } else {
                 kind = nil
@@ -520,22 +522,22 @@ struct CanvasJSONScanner {
         var name = CanvasName.none
         var named = false
         let wantsName = kind == .call || kind == .set
-        while eat(0x2C) {
+        while eat(p, 0x2C) {
             values += 1
             if (values == 1 && wantsName) || (values == 2 && kind == .pathCall) {
-                if peek() == 0x22 {
-                    guard let raw = rawString() else {
+                if peek(p) == 0x22 {
+                    guard let raw = rawString(p) else {
                         return false
                     }
-                    name = CanvasName.lookup(raw)
+                    name = CanvasName.lookup(p.extracting(raw))
                     named = true
-                } else if value() == nil {
+                } else if value(p) == nil {
                     return false
                 }
                 continue
             }
             if values == 1 {
-                guard let v = value() else {
+                guard let v = value(p) else {
                     return false
                 }
                 if case let .number(number) = v {
@@ -543,7 +545,7 @@ struct CanvasJSONScanner {
                 }
                 continue
             }
-            guard let v = value() else {
+            guard let v = value(p) else {
                 return false
             }
             guard stream.args.count < CanvasStream.maxArgs else {
@@ -551,7 +553,7 @@ struct CanvasJSONScanner {
             }
             stream.args.append(v)
         }
-        guard eat(0x5D) else {
+        guard eat(p, 0x5D) else {
             return false
         }
         guard let kind = kind, values >= 1, stream.ops.count < CanvasStream.maxOps, (kind != .call && kind != .set && kind != .pathCall) || named else {
@@ -562,42 +564,42 @@ struct CanvasJSONScanner {
         return true
     }
 
-    private mutating func canvasOp() -> (id: Int, stream: CanvasStream)? {
-        guard eat(0x7B) else {
+    private mutating func canvasOp(_ p: Span<UInt8>) -> (id: Int, stream: CanvasStream)? {
+        guard eat(p, 0x7B) else {
             return nil
         }
         var id: Int?
         var stream: CanvasStream?
         var isCanvas = false
-        if eat(0x7D) {
+        if eat(p, 0x7D) {
             return nil
         }
         repeat {
-            guard let key = rawString(), eat(0x3A) else {
+            guard let key = rawString(p), eat(p, 0x3A) else {
                 return nil
             }
-            if CanvasJSONScanner.equals(key, "op") {
-                guard let kind = rawString(), CanvasJSONScanner.equals(kind, "canvas") else {
+            if CanvasJSONScanner.equals(p, key, "op") {
+                guard let kind = rawString(p), CanvasJSONScanner.equals(p, kind, "canvas") else {
                     return nil
                 }
                 isCanvas = true
-            } else if CanvasJSONScanner.equals(key, "id") {
-                guard let v = number() else {
+            } else if CanvasJSONScanner.equals(p, key, "id") {
+                guard let v = number(p) else {
                     return nil
                 }
                 id = WidgetCanvas.int(v)
-            } else if CanvasJSONScanner.equals(key, "cmds") {
-                guard eat(0x5B) else {
+            } else if CanvasJSONScanner.equals(p, key, "cmds") {
+                guard eat(p, 0x5B) else {
                     return nil
                 }
                 var made = CanvasStream()
-                if !eat(0x5D) {
+                if !eat(p, 0x5D) {
                     repeat {
-                        guard command(into: &made) else {
+                        guard command(p, into: &made) else {
                             return nil
                         }
-                    } while eat(0x2C)
-                    guard eat(0x5D) else {
+                    } while eat(p, 0x2C)
+                    guard eat(p, 0x5D) else {
                         return nil
                     }
                 }
@@ -605,41 +607,41 @@ struct CanvasJSONScanner {
             } else {
                 return nil
             }
-        } while eat(0x2C)
-        guard eat(0x7D), isCanvas, let found = id else {
+        } while eat(p, 0x2C)
+        guard eat(p, 0x7D), isCanvas, let found = id else {
             return nil
         }
         return (found, stream ?? CanvasStream())
     }
 
-    mutating func message() -> [(id: Int, stream: CanvasStream)]? {
-        guard eat(0x7B) else {
+    mutating func message(_ p: Span<UInt8>) -> [(id: Int, stream: CanvasStream)]? {
+        guard eat(p, 0x7B) else {
             return nil
         }
         var typeOK = false
         var result: [(id: Int, stream: CanvasStream)]?
         repeat {
-            guard let key = rawString(), eat(0x3A) else {
+            guard let key = rawString(p), eat(p, 0x3A) else {
                 return nil
             }
-            if CanvasJSONScanner.equals(key, "type") {
-                guard let type = rawString(), CanvasJSONScanner.equals(type, "ops") else {
+            if CanvasJSONScanner.equals(p, key, "type") {
+                guard let type = rawString(p), CanvasJSONScanner.equals(p, type, "ops") else {
                     return nil
                 }
                 typeOK = true
-            } else if CanvasJSONScanner.equals(key, "ops") {
-                guard eat(0x5B) else {
+            } else if CanvasJSONScanner.equals(p, key, "ops") {
+                guard eat(p, 0x5B) else {
                     return nil
                 }
                 var list: [(id: Int, stream: CanvasStream)] = []
-                if !eat(0x5D) {
+                if !eat(p, 0x5D) {
                     repeat {
-                        guard list.count < 4096, let op = canvasOp() else {
+                        guard list.count < 4096, let op = canvasOp(p) else {
                             return nil
                         }
                         list.append(op)
-                    } while eat(0x2C)
-                    guard eat(0x5D) else {
+                    } while eat(p, 0x2C)
+                    guard eat(p, 0x5D) else {
                         return nil
                     }
                 }
@@ -647,11 +649,11 @@ struct CanvasJSONScanner {
             } else {
                 return nil
             }
-        } while eat(0x2C)
-        guard eat(0x7D), typeOK, let ops = result, !ops.isEmpty else {
+        } while eat(p, 0x2C)
+        guard eat(p, 0x7D), typeOK, let ops = result, !ops.isEmpty else {
             return nil
         }
-        ws()
+        ws(p)
         return i == p.count ? ops : nil
     }
 }

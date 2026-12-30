@@ -1,33 +1,41 @@
 import AppKit
 import LiteHTML
+import Synchronization
 
 public enum WidgetCanvasImages {
-    public static var fallback: ((String) -> NSImage?)?
+    public static var fallback: (@Sendable (String) -> NSImage?)? {
+        get { state.withLock { $0.fallback } }
+        set { state.withLock { $0.fallback = newValue } }
+    }
 
-    private final class Weak {
+    private struct Weak: @unchecked Sendable {
         weak var canvas: WidgetCanvas?
         init(_ canvas: WidgetCanvas) {
             self.canvas = canvas
         }
     }
 
-    private static let lock = NSLock()
-    private static var canvases: [String: Weak] = [:]
-    private static var installed = false
+    private struct State {
+        var fallback: (@Sendable (String) -> NSImage?)?
+        var canvases: [String: Weak] = [:]
+        var installed = false
+    }
+    private static let state = Mutex(State())
 
     static var registeredCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return canvases.count
+        state.withLock { $0.canvases.count }
     }
 
     static func install() {
-        lock.lock()
-        defer { lock.unlock() }
-        if installed {
+        guard state.withLock({ s in
+            if s.installed {
+                return false
+            }
+            s.installed = true
+            return true
+        }) else {
             return
         }
-        installed = true
         let previous = LHImages.provider
         LHImages.setProvider { url in
             if url.hasPrefix("twcanvas:") {
@@ -38,19 +46,16 @@ public enum WidgetCanvasImages {
     }
 
     static func register(_ key: String, _ canvas: WidgetCanvas) {
-        lock.lock()
-        canvases[key] = Weak(canvas)
-        lock.unlock()
+        let entry = Weak(canvas)
+        state.withLock { $0.canvases[key] = entry }
     }
 
     static func unregister(_ key: String) {
-        lock.lock()
-        canvases[key] = nil
-        lock.unlock()
+        state.withLock { $0.canvases[key] = nil }
     }
 
     private static let placeholder: CGImage? = {
-        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        let ctx = unsafe CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         return ctx?.makeImage()
     }()
 
@@ -61,9 +66,7 @@ public enum WidgetCanvasImages {
         }
         let tail = body[body.index(after: dash)...]
         let key = String(body[..<dash])
-        lock.lock()
-        let canvas = canvases[key]?.canvas
-        lock.unlock()
+        let canvas = state.withLock { $0.canvases[key] }?.canvas
         if tail.hasPrefix("p") {
             guard let target = canvas, target.width > 0, target.height > 0, let clear = placeholder else {
                 return nil

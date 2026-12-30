@@ -3,7 +3,7 @@ import HTMLScript
 @_exported import Twidget3D
 
 extension HTML3DSession: HTMLScriptLibrary {
-    public static var threeSource: () -> String? = {
+    public static let threeSource: @Sendable () -> String? = {
         return Twidget3D.threeSource()
     }
 

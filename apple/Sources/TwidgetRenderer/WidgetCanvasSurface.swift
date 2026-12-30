@@ -34,10 +34,10 @@ final class WidgetCanvasSurface {
             IOSurfaceSetValue(surface, kIOSurfaceColorSpace, plist)
         }
         IOSurfaceLock(surface, [], nil)
-        let base = IOSurfaceGetBaseAddress(surface)
+        let base = unsafe IOSurfaceGetBaseAddress(surface)
         let row = IOSurfaceGetBytesPerRow(surface)
-        memset(base, 0, row * height)
-        let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        unsafe memset(base, 0, row * height)
+        let context = unsafe CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         IOSurfaceUnlock(surface, [], nil)
         guard let made = context else {
             return nil

@@ -1,5 +1,6 @@
 import AppKit
 import IOSurface
+import Synchronization
 import CoreVideo
 import LiteHTML
 import WidgetSandboxProtocol
@@ -19,8 +20,14 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
     public var onDiag: ((String, String) -> Void)?
     public var operationWatchdog: (() -> (() -> Void))?
-    public var schedule: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
-    public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    public var schedule: (@escaping () -> Void) -> Void = { block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.async { unsafe block() }
+    }
+    public var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
+    }
     public var isOnExecutor: () -> Bool = { Thread.isMainThread }
     public var debugName: String?
     public lazy var scheduleUrgent: (@escaping () -> Void) -> Void = { [weak self] block in self?.schedule(block) }
@@ -34,28 +41,27 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
     }
     public var onSerialized: ((String, Bool) -> Void)?
-    private var layoutStats = (count: 0, total: 0.0, worst: 0.0)
+    /// What other threads may read while the executor works.
+    private struct Stats {
+        var count = 0, total = 0.0, worst = 0.0
+        var composited = 0
+    }
+    private let stats = Mutex(Stats())
     public var layoutCount: Int {
-        statsLock.lock()
-        defer { statsLock.unlock() }
-        return layoutStats.count
+        stats.withLock { $0.count }
     }
     public var layoutMilliseconds: Double {
-        statsLock.lock()
-        defer { statsLock.unlock() }
-        return layoutStats.total
+        stats.withLock { $0.total }
     }
     public var layoutMaxMilliseconds: Double {
-        statsLock.lock()
-        defer { statsLock.unlock() }
-        return layoutStats.worst
+        stats.withLock { $0.worst }
     }
     public private(set) var stageMilliseconds: [String: Double] = [:]
     public private(set) var passMaxCPUMilliseconds = 0.0
 
     static func threadCPUSeconds() -> Double {
         var t = timespec()
-        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+        unsafe clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
         return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
     }
 
@@ -159,8 +165,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var frameHoldPosted: CFTimeInterval?
     private var frameHoldAnswers = 0
     private var frameHoldRender = false
-    static var frameHoldLimit: CFTimeInterval = 0.05
-    static var frameHoldAnswerWait: CFTimeInterval = 0.02
+    static let frameHoldLimit: CFTimeInterval = 0.05
+    static let frameHoldAnswerWait: CFTimeInterval = 0.02
     private static let frameInterval = ProcessInfo.processInfo.environment["TW_RAF_FPS"].flatMap { Double($0) }.map { 1 / $0 - 0.002 } ?? 1.0 / 60 - 0.002
     private var clock: WidgetFrameClock?
     private let timeOrigin = CACurrentMediaTime()
@@ -221,27 +227,26 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var gestures = GestureArbiter()
     private var lastClick: (time: CFTimeInterval, point: CGPoint) = (0, .zero)
     private var observedResize: Set<Int> = []
-    private let resizeDiffLock = NSLock()
-    private var resizeDiff: WidgetResizeDiff?
+    /// The resize the host reads from its own thread.
+    private struct Resize {
+        var diff: WidgetResizeDiff?
+        var diffAt: CFTimeInterval = 0
+        var prefersBottom = false
+        var anchorOverride: WidgetResizeAnchor?
+    }
+    private let resize = Mutex(Resize())
     static let resizePointerAge: CFTimeInterval = 1.5
     static let resizeBurstGap: CFTimeInterval = 0.15
-    private var resizeDiffAt: CFTimeInterval = 0
     private var resizeClickY: CGFloat = 0
     private var resizePressId = 0
     private var nextBounds: (document: LHDocument, bounds: [Int: CGRect])?
-    private var resizePrefersBottom = false
-    private var resizeAnchorOverride: WidgetResizeAnchor?
 
     public var resizeAnchor: WidgetResizeAnchor? {
         get {
-            resizeDiffLock.lock()
-            defer { resizeDiffLock.unlock() }
-            return resizeAnchorOverride
+            resize.withLock { $0.anchorOverride }
         }
         set {
-            resizeDiffLock.lock()
-            resizeAnchorOverride = newValue
-            resizeDiffLock.unlock()
+            resize.withLock { $0.anchorOverride = newValue }
         }
     }
 
@@ -250,21 +255,15 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     public var lastResizeDiff: WidgetResizeDiff? {
-        resizeDiffLock.lock()
-        defer { resizeDiffLock.unlock() }
-        return resizeDiff
+        resize.withLock { $0.diff }
     }
 
     public var prefersBottomResize: Bool {
         get {
-            resizeDiffLock.lock()
-            defer { resizeDiffLock.unlock() }
-            return resizePrefersBottom
+            resize.withLock { $0.prefersBottom }
         }
         set {
-            resizeDiffLock.lock()
-            resizePrefersBottom = newValue
-            resizeDiffLock.unlock()
+            resize.withLock { $0.prefersBottom = newValue }
         }
     }
 
@@ -319,11 +318,9 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
         let now = CACurrentMediaTime()
         let recent = now - lastClick.time < LiteHTMLWidgetRenderer.resizePointerAge
-        resizeDiffLock.lock()
-        let previousKeepsBottom = now - resizeDiffAt < LiteHTMLWidgetRenderer.resizeBurstGap ? resizeDiff?.keepsBottom : nil
-        let prefersBottom = resizePrefersBottom
-        let anchor = resizeAnchorOverride
-        resizeDiffLock.unlock()
+        let (previousKeepsBottom, prefersBottom, anchor) = resize.withLock { resize in
+            (now - resize.diffAt < LiteHTMLWidgetRenderer.resizeBurstGap ? resize.diff?.keepsBottom : nil, resize.prefersBottom, resize.anchorOverride)
+        }
         let pointer = recent ? CGPoint(x: lastClick.point.x, y: resizeClickY) : nil
         var diff: WidgetResizeDiff
         if let keepsBottom = previousKeepsBottom, abs(newHeight - oldHeight) <= 1.5 {
@@ -339,10 +336,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if diff.keepsBottom {
             resizeClickY += next.size.height - previous.size.height
         }
-        resizeDiffLock.lock()
-        resizeDiff = diff
-        resizeDiffAt = now
-        resizeDiffLock.unlock()
+        let published = diff
+        resize.withLock { resize in
+            resize.diff = published
+            resize.diffAt = now
+        }
         let shift: CGFloat
         if let anchor = anchor {
             shift = anchor == .bottom ? newHeight - oldHeight : 0
@@ -368,6 +366,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private var lastScrollExclusions: Set<Int> = []
     private lazy var magic: WidgetMagicMove = {
         let magic = WidgetMagicMove(host: documentView.contentLayer)
+        // The stage's state and the renderer's belong to the executor, so its timers fire there.
+        magic.scheduleAfter = { [weak self] delay, block in self?.scheduleAfter(delay, block) }
         magic.onFinish = { [weak self] in
             self?.finishMagicMove()
         }
@@ -387,8 +387,6 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     var tilesPreparing: Bool {
         return documentView.preparing
     }
-    private let statsLock = NSLock()
-    private var publishedComposited = 0
 
     var dirtyArea: CGFloat {
         return documentView.dirtyArea
@@ -398,9 +396,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if isOnExecutor() {
             return compositor.ids.count
         }
-        statsLock.lock()
-        defer { statsLock.unlock() }
-        return publishedComposited
+        return stats.withLock { $0.composited }
     }
     public var promotionCount: Int {
         return compositor.promotions
@@ -422,34 +418,31 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     static let maxSurfaces = 8
     static let surfaceAttribute = "data-tw3d"
 
-    private let surfaceCallbacksLock = NSLock()
-    private var lockedSurfaceLayer: ((String) -> CALayer?)?
-    private var lockedSurfaceLayout: ((String, CGSize, CGFloat, Bool) -> Void)?
+    /// The host's callbacks, set from its own thread and called from where the renderer runs.
+    private struct SurfaceCallbacks: @unchecked Sendable {
+        var layer: ((String) -> CALayer?)?
+        var layout: ((String, CGSize, CGFloat, Bool) -> Void)?
+    }
+    private let surfaceCallbacks = Mutex(SurfaceCallbacks())
 
     public var surfaceLayer: ((String) -> CALayer?)? {
         get {
-            surfaceCallbacksLock.lock()
-            defer { surfaceCallbacksLock.unlock() }
-            return lockedSurfaceLayer
+            surfaceCallbacks.withLock { $0 }.layer
         }
         set {
-            surfaceCallbacksLock.lock()
-            lockedSurfaceLayer = newValue
-            surfaceCallbacksLock.unlock()
+            let callback = SurfaceCallbacks(layer: newValue)
+            surfaceCallbacks.withLock { $0.layer = callback.layer }
             placeSurfaces()
         }
     }
 
     public var surfaceLayout: ((String, CGSize, CGFloat, Bool) -> Void)? {
         get {
-            surfaceCallbacksLock.lock()
-            defer { surfaceCallbacksLock.unlock() }
-            return lockedSurfaceLayout
+            surfaceCallbacks.withLock { $0 }.layout
         }
         set {
-            surfaceCallbacksLock.lock()
-            lockedSurfaceLayout = newValue
-            surfaceCallbacksLock.unlock()
+            let callback = SurfaceCallbacks(layout: newValue)
+            surfaceCallbacks.withLock { $0.layout = callback.layout }
         }
     }
     private var surfaceContainer: CALayer?
@@ -460,6 +453,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     private static let alwaysSent: Set<String> = ["click", "input", "change", "submit", "reset", "load", "error", "toggle", "animationstart", "animationend", "transitionend"]
     private static let coalesced: Set<String> = ["pointermove", "mousemove", "touchmove", "wheel", "scroll"]
 
+    @preconcurrency @MainActor
     public init(theme: String, width: CGFloat, selectsTextByDefault: Bool = false) {
         self.selectsTextByDefault = selectsTextByDefault
         self.masterCSS = WidgetThemeStyle.masterCSS(themeVariables + safeAreaVariables, selectsTextByDefault: selectsTextByDefault)
@@ -555,7 +549,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if compositor.ids.isEmpty && !magic.isActive && presenters.isEmpty && scrolling.layers.isEmpty {
             return NSImage(cgImage: image, size: size)
         }
-        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let ctx = unsafe CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return NSImage(cgImage: image, size: size)
         }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
@@ -611,7 +605,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         documentView.owner = nil
         let detachedView = documentView
         if Thread.isMainThread {
-            detachedView.removeFromSuperview()
+            MainActor.assumeIsolated { detachedView.removeFromSuperview() }
         } else {
             DispatchQueue.main.async {
                 detachedView.removeFromSuperview()
@@ -656,7 +650,6 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     private var held: [Held] = []
-    private var throttledUntil: CFTimeInterval = 0
     private var throttleFlushScheduled = false
     private var lastThrottleDiag: CFTimeInterval = -.infinity
     public private(set) var throttledUpdates = 0
@@ -669,10 +662,17 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     static let loadGraceSeconds: CFTimeInterval = 1
     static let throttleFreeSeconds: CFTimeInterval = 0.1
     static let maxThrottleDelay: CFTimeInterval = 0.1
-    private let throttleLock = NSLock()
-    private var chargeWindow: [(at: CFTimeInterval, spent: CFTimeInterval)] = []
-    private var firstChargeAt: CFTimeInterval?
-    public private(set) var escalations = 0
+    /// Charged by the executor and by tile rasters on other threads.
+    private struct Throttle {
+        var chargeWindow: [(at: CFTimeInterval, spent: CFTimeInterval)] = []
+        var firstChargeAt: CFTimeInterval?
+        var until: CFTimeInterval = 0
+        var escalations = 0
+    }
+    private let throttle = Mutex(Throttle())
+    public var escalations: Int {
+        throttle.withLock { $0.escalations }
+    }
 
     private var meterDepth = 0
 
@@ -701,46 +701,44 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             return
         }
         let now = CACurrentMediaTime()
-        throttleLock.lock()
-        defer { throttleLock.unlock() }
-        let first = firstChargeAt ?? now
-        firstChargeAt = first
-        if now - first < LiteHTMLWidgetRenderer.loadGraceSeconds {
-            return
-        }
-        chargeWindow.append((now, spent))
-        while let oldest = chargeWindow.first, now - oldest.at > LiteHTMLWidgetRenderer.sustainedWindow {
-            chargeWindow.removeFirst()
-        }
-        var factor: Double
-        if let fixed = LiteHTMLWidgetRenderer.fixedThrottleFactor {
-            guard spent > 0.004 else {
+        throttle.withLock { throttle in
+            let first = throttle.firstChargeAt ?? now
+            throttle.firstChargeAt = first
+            if now - first < LiteHTMLWidgetRenderer.loadGraceSeconds {
                 return
             }
-            factor = fixed
-        } else {
-            let sustained = chargeWindow.reduce(0, { $0 + $1.spent }) > LiteHTMLWidgetRenderer.sustainedLimit * LiteHTMLWidgetRenderer.sustainedWindow
-            let heavy = chargeWindow.filter({ $0.spent > LiteHTMLWidgetRenderer.heavyPassSeconds }).count >= 2
-            guard !tile, spent > LiteHTMLWidgetRenderer.throttleFreeSeconds else {
-                return
+            throttle.chargeWindow.append((now, spent))
+            while let oldest = throttle.chargeWindow.first, now - oldest.at > LiteHTMLWidgetRenderer.sustainedWindow {
+                throttle.chargeWindow.removeFirst()
             }
-            if sustained && heavy {
-                factor = LiteHTMLWidgetRenderer.sustainedThrottleFactor
-                escalations += 1
+            var factor: Double
+            if let fixed = LiteHTMLWidgetRenderer.fixedThrottleFactor {
+                guard spent > 0.004 else {
+                    return
+                }
+                factor = fixed
             } else {
-                factor = LiteHTMLWidgetRenderer.throttleFactor
+                let sustained = throttle.chargeWindow.reduce(0, { $0 + $1.spent }) > LiteHTMLWidgetRenderer.sustainedLimit * LiteHTMLWidgetRenderer.sustainedWindow
+                let heavy = throttle.chargeWindow.filter({ $0.spent > LiteHTMLWidgetRenderer.heavyPassSeconds }).count >= 2
+                guard !tile, spent > LiteHTMLWidgetRenderer.throttleFreeSeconds else {
+                    return
+                }
+                if sustained && heavy {
+                    factor = LiteHTMLWidgetRenderer.sustainedThrottleFactor
+                    throttle.escalations += 1
+                } else {
+                    factor = LiteHTMLWidgetRenderer.throttleFactor
+                }
             }
+            guard factor > 0 else {
+                return
+            }
+            throttle.until = min(now + LiteHTMLWidgetRenderer.maxThrottleDelay, max(throttle.until, now) + spent * factor)
         }
-        guard factor > 0 else {
-            return
-        }
-        throttledUntil = min(now + LiteHTMLWidgetRenderer.maxThrottleDelay, max(throttledUntil, now) + spent * factor)
     }
 
     private func throttleRemaining(_ now: CFTimeInterval) -> CFTimeInterval {
-        throttleLock.lock()
-        defer { throttleLock.unlock() }
-        return max(0, throttledUntil - now)
+        throttle.withLock { max(0, $0.until - now) }
     }
 
     private var throttled: Bool {
@@ -753,7 +751,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         let now = CACurrentMediaTime()
         if now - lastThrottleDiag > 1 {
             lastThrottleDiag = now
-            onDiag?("renderer-throttled", String(format: "widget updates cost %.0f ms of rendering ahead of budget; coalescing them", self.throttleRemaining(now) * 1000))
+            unsafe onDiag?("renderer-throttled", String(format: "widget updates cost %.0f ms of rendering ahead of budget; coalescing them", self.throttleRemaining(now) * 1000))
         }
         guard !throttleFlushScheduled else {
             return
@@ -861,7 +859,12 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
 
     private var flushingHeld = false
 
-    public static var slowApply: ((_ ops: Int, _ milliseconds: Double, _ held: Bool, _ stages: [String: Double]) -> Void)?
+    public typealias SlowApply = @Sendable (_ ops: Int, _ milliseconds: Double, _ held: Bool, _ stages: [String: Double]) -> Void
+    private static let slowApplyValue = Mutex<SlowApply?>(nil)
+    public static var slowApply: SlowApply? {
+        get { slowApplyValue.withLock { $0 } }
+        set { slowApplyValue.withLock { $0 = newValue } }
+    }
 
     private func applyMeasured(_ ops: [WidgetOp], held: Bool) {
         metered { applyMeasuredBody(ops, held: held) }
@@ -997,7 +1000,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             return
         }
         if LiteHTMLWidgetRenderer.messageLog, type != "ops" {
-            print(String(format: "MSG %.4f %@", CACurrentMediaTime(), type))
+            unsafe print(String(format: "MSG %.4f %@", CACurrentMediaTime(), type))
         }
         switch type {
         case "policy":
@@ -1124,7 +1127,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     static let coalescesFrames = ProcessInfo.processInfo.environment["TW_OPS_RENDER_NOW"] == nil
     private var renderAtTick = false
     public private(set) var tickRenders = 0
-    static var silentPresentDeadline: TimeInterval = 1.0 / 60
+    static let silentPresentDeadline: TimeInterval = 1.0 / 60
     private var silentRendering = false
     private var silentPending = false
     private var opsSinceSilent = false
@@ -1238,11 +1241,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         let ops = WidgetCanvasOrder.ordered(ops)
         notePendingGeometry(ops)
         if LiteHTMLWidgetRenderer.canvasFastPath, !ops.isEmpty, ops.allSatisfy({ $0.kind == .canvas && $0.canvas != nil }) {
-            sendCanvas(ops.map { ($0.id, CanvasStream(batch: $0.canvas!)) })
+            sendCanvas(ops.compactMap { op in op.canvas.map { (op.id, CanvasStream(batch: $0)) } })
             return
         }
         if LiteHTMLWidgetRenderer.messageLog {
-            print(String(format: "MSG %.4f ops %@", CACurrentMediaTime(), ops.map { "\($0.op ?? "?"):\($0.kind == .other ? ($0["name"] as? String) ?? "" : $0.name)" }.joined(separator: ",")))
+            unsafe print(String(format: "MSG %.4f ops %@", CACurrentMediaTime(), ops.map { "\($0.op ?? "?"):\($0.kind == .other ? ($0["name"] as? String) ?? "" : $0.name)" }.joined(separator: ",")))
         }
         if !frozen, let touched = scriptedOnly(ops) {
             for op in ops {
@@ -1324,7 +1327,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         queued.forEach(onMessage)
     }
 
-    static var inputImmediateWindow: CFTimeInterval = 0.25
+    static let inputImmediateWindow: CFTimeInterval = 0.25
     private var lastInputAt: CFTimeInterval = -1
 
     var heldOpBatches: Int {
@@ -1379,24 +1382,20 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         return max(1, documentView.size.width)
     }
 
-    private static let resolvedSheetsLock = NSLock()
-    private static var resolvedSheets: [String: String] = [:]
+    private static let resolvedSheets = Mutex<[String: String]>([:])
 
     private static func resolvedSheet(_ css: String, theme: String) -> String {
         let key = theme + "\u{1}" + css
-        resolvedSheetsLock.lock()
-        if let resolved = resolvedSheets[key] {
-            resolvedSheetsLock.unlock()
+        if let resolved = resolvedSheets.withLock({ $0[key] }) {
             return resolved
         }
-        resolvedSheetsLock.unlock()
         let resolved = CSSTheme.resolve(css, theme: theme)
-        resolvedSheetsLock.lock()
-        if resolvedSheets.count >= 256 {
-            resolvedSheets.removeAll()
+        resolvedSheets.withLock { sheets in
+            if sheets.count >= 256 {
+                sheets.removeAll()
+            }
+            sheets[key] = resolved
         }
-        resolvedSheets[key] = resolved
-        resolvedSheetsLock.unlock()
         return resolved
     }
 
@@ -1523,7 +1522,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if frozen || paintStopped { return }
         let scanStart = CACurrentMediaTime()
         var generation: UInt64 = 0
-        let scanned = document?.declarations(WidgetAnimator.watched, byAttribute: WidgetDOM.idAttribute, requiringAny: LiteHTMLWidgetRenderer.declarationGates, changedSince: scannedDeclarations.generation, generation: &generation)
+        let scanned = unsafe document?.declarations(WidgetAnimator.watched, byAttribute: WidgetDOM.idAttribute, requiringAny: LiteHTMLWidgetRenderer.declarationGates, changedSince: scannedDeclarations.generation, generation: &generation)
         if let scanned = scanned {
             var converted: [Int: [String: String]] = [:]
             for (key, values) in scanned {
@@ -1581,9 +1580,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             scrolling.attach(documentView.contentLayer)
             scrollersChanged = scrolling.update(document: document, dom: dom, animated: animator.animatedIDs(), promoted: compositor.ids.union(magic.excluded), styleKey: compositor.styleKey, scale: documentView.scale, scrollers: scrollers) || svgAdded
             publishScrollRegions()
-            statsLock.lock()
-            publishedComposited = compositor.ids.count
-            statsLock.unlock()
+            let composited = compositor.ids.count
+            stats.withLock { $0.composited = composited }
         }
         compositor.drive(animator: animator, now: now, mediaOffset: hiddenTotal, enabled: canDrive)
         var rest = compositor.apply(sampled, bases: { [animator] in animator.base($0) })
@@ -1637,7 +1635,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         #endif
         let shown = presenters.values.reduce(0) { $0 + $1.presented }
         let skipped = presenters.values.reduce(0) { $0 + $1.skipped }
-        return String(format: "canvas: fast=%d gpu-batches=%d cg-batches=%d gpu-buffers=%d gpu-ms=%.3f/buffer presented=%d layers=%d skipped=%d", canvasFastMessages, accelerated, fallback, gpuFrames, gpuMilliseconds / Double(max(1, gpuFrames)), shown, presenters.count, skipped)
+        return unsafe String(format: "canvas: fast=%d gpu-batches=%d cg-batches=%d gpu-buffers=%d gpu-ms=%.3f/buffer presented=%d layers=%d skipped=%d", canvasFastMessages, accelerated, fallback, gpuFrames, gpuMilliseconds / Double(max(1, gpuFrames)), shown, presenters.count, skipped)
     }
 
     private func sendCanvas(_ list: [(id: Int, stream: CanvasStream)]) {
@@ -1709,7 +1707,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         var clipRect = CGRect.zero
         var radii = [CGFloat](repeating: 0, count: 8)
         var clip: (rect: CGRect, radius: CGFloat, corners: CACornerMask)?
-        if document.clipOfElement(attribute: WidgetDOM.idAttribute, value: key, rect: &clipRect, radii: &radii) {
+        if unsafe document.clipOfElement(attribute: WidgetDOM.idAttribute, value: key, rect: &clipRect, radii: &radii) {
             let rounded = radii.filter { $0 > 0.01 }
             guard clipRect.intersects(box), rounded.allSatisfy({ abs($0 - rounded[0]) < 0.01 }) else {
                 return nil
@@ -1963,13 +1961,13 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         var stages: [(String, Double)] = []
         defer {
             let spent = (CACurrentMediaTime() - start) * 1000
-            statsLock.lock()
-            layoutStats.count += 1
-            layoutStats.total += spent
-            layoutStats.worst = max(layoutStats.worst, spent)
-            statsLock.unlock()
+            stats.withLock { stats in
+                stats.count += 1
+                stats.total += spent
+                stats.worst = max(stats.worst, spent)
+            }
             if let slow = LiteHTMLWidgetRenderer.slowLayoutMilliseconds, spent >= slow {
-                print(String(format: "SLOW layout %.2f ms t=%.3f ", spent, CACurrentMediaTime() - timeOrigin) + stages.map { String(format: "%@ %.2f", $0.0, $0.1) }.joined(separator: "  "))
+                unsafe print(String(format: "SLOW layout %.2f ms t=%.3f ", spent, CACurrentMediaTime() - timeOrigin) + stages.map { unsafe String(format: "%@ %.2f", $0.0, $0.1) }.joined(separator: "  "))
             }
         }
         syncCanvases()
@@ -2114,7 +2112,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                 listDebt += regions
             }
             if LiteHTMLWidgetRenderer.dirtyLog, !regions.isEmpty {
-                print("DIRTY t=\(String(format: "%.3f", CACurrentMediaTime() - timeOrigin)) regions \(regions.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }.joined(separator: " | "))")
+                print(unsafe "DIRTY t=\(String(format: "%.3f", CACurrentMediaTime() - timeOrigin)) regions \(regions.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }.joined(separator: " | "))")
             }
             documentView.asyncAllowed = !exclusionsChanged && !magic.isActive
             documentView.invalidate(regions.map { $0.insetBy(dx: -1, dy: -1) })
@@ -2130,7 +2128,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                 let rects = (list.changedRects(since: previous).map { $0.rectValue } + debt).filter { !svgLayers.covers($0) }
                 if !rects.isEmpty {
                     if LiteHTMLWidgetRenderer.dirtyLog {
-                        print("DIRTY t=\(String(format: "%.3f", CACurrentMediaTime() - timeOrigin)) \(rects.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }.joined(separator: " | "))")
+                        print(unsafe "DIRTY t=\(String(format: "%.3f", CACurrentMediaTime() - timeOrigin)) \(rects.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" }.joined(separator: " | "))")
                     }
                     documentView.asyncAllowed = !exclusionsChanged && !magic.isActive
                     documentView.invalidate(rects.map { $0.insetBy(dx: -1, dy: -1) })
@@ -2336,7 +2334,10 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             _ = svgLayers.render(document: document, width: width, host: documentView.contentLayer, scale: documentView.scale, dom: dom, composited: compositor.ids.union(scrolling.promotedIDs))
         }
         applyExclusions()
-        documentView.displayIfNeeded()
+        if Thread.isMainThread {
+            let view = documentView
+            MainActor.assumeIsolated { view.displayIfNeeded() }
+        }
         CATransaction.commit()
     }
 
@@ -2359,7 +2360,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
         let pw = Int(pixelSize.width), ph = Int(pixelSize.height)
         func render(_ body: (CGContext) -> Void) -> CGImage? {
-            guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            guard let ctx = unsafe CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return nil
             }
             ctx.translateBy(x: 0, y: CGFloat(ph))
@@ -2377,7 +2378,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         }
         func pixels(_ image: CGImage) -> [UInt8] {
             var data = [UInt8](repeating: 0, count: w * h * 4)
-            let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            let ctx = unsafe CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return data
         }
@@ -2426,8 +2427,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         guard let a = a, let b = b, a.width == b.width, a.height == b.height, let da = a.dataProvider?.data, let db = b.dataProvider?.data, CFDataGetLength(da) == CFDataGetLength(db) else {
             return a == nil && b == nil
         }
-        let pa = CFDataGetBytePtr(da)!, pb = CFDataGetBytePtr(db)!
-        for i in 0..<CFDataGetLength(da) where abs(Int(pa[i]) - Int(pb[i])) > 1 {
+        let pa = unsafe CFDataGetBytePtr(da)!, pb = unsafe CFDataGetBytePtr(db)!
+        for i in 0..<CFDataGetLength(da) where unsafe abs(Int(pa[i]) - Int(pb[i])) > 1 {
             return false
         }
         return true
@@ -2856,7 +2857,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         guard let m = CSSTransform.parse(text, box: box) else {
             return text
         }
-        return "matrix(" + [m.a, m.b, m.c, m.d, m.tx, m.ty].map { String(format: "%g", $0 == 0 ? 0 : Double($0)) }.joined(separator: ", ") + ")"
+        return "matrix(" + [m.a, m.b, m.c, m.d, m.tx, m.ty].map { unsafe String(format: "%g", $0 == 0 ? 0 : Double($0)) }.joined(separator: ", ") + ")"
     }
 
     private static func computedDefault(_ property: String) -> String {
@@ -2897,7 +2898,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         let ctFont = CSSFont.make(String(font.prefix(512)))
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): ctFont]))
         var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-        let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+        let width = unsafe CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         return [
             "width": width,
@@ -2982,7 +2983,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         setNeedsRender()
     }
 
-    static var environmentCoalesce: TimeInterval = ProcessInfo.processInfo.environment["TW_ENV_COALESCE"].flatMap { Double($0) } ?? 0.1
+    static let environmentCoalesce: TimeInterval = ProcessInfo.processInfo.environment["TW_ENV_COALESCE"].flatMap { Double($0) } ?? 0.1
     private var environmentPending = false
     public private(set) var environmentRefreshes = 0
 
@@ -3039,9 +3040,13 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         return hostVisible
     }
 
-    public static var hiddenTrimDelay: TimeInterval = 2
+    private static let hiddenTrimDelayValue = Mutex<TimeInterval>(2)
+    public static var hiddenTrimDelay: TimeInterval {
+        get { hiddenTrimDelayValue.withLock { $0 } }
+        set { hiddenTrimDelayValue.withLock { $0 = newValue } }
+    }
 
-    public static var scriptFrameBudget: TimeInterval = ScriptFramePacer.defaultBudget
+    public static let scriptFrameBudget: TimeInterval = ScriptFramePacer.defaultBudget
     public var scriptFrameBudget: TimeInterval? {
         didSet {
             pacer.budget = scriptFrameBudget ?? LiteHTMLWidgetRenderer.scriptFrameBudget
@@ -3668,7 +3673,10 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 }
 
-class WidgetDocumentView: NSView {
+/// `nonisolated`: the view's own state (document, tiles, counters) belongs to the renderer's executor, which is
+/// not the main thread when the view is `detached`; what the main thread reads meanwhile is behind the Mutexes.
+/// The NSView members it overrides stay on the main thread.
+nonisolated class WidgetDocumentView: NSView {
     weak var owner: LiteHTMLWidgetRenderer?
     var formEditor: WidgetTextEditor?
     let textSelection = WidgetTextSelection()
@@ -3686,21 +3694,22 @@ class WidgetDocumentView: NSView {
     private let rasterLifetime = WidgetRasterLifetime()
     private var tracking: NSTrackingArea?
 
-    override var isFlipped: Bool {
+    @MainActor override var isFlipped: Bool {
         return true
     }
 
-    override var acceptsFirstResponder: Bool {
+    @MainActor override var acceptsFirstResponder: Bool {
         return false
     }
 
-    override init(frame: NSRect) {
+    @preconcurrency @MainActor override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layerUsesCoreImageFilters = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        lockedWindowState.size = frame.size
+        captureSize(frame.size)
         drawer.view = self
+        preparedDisplay.drawer = drawer
         content.anchorPoint = .zero
         content.frame = CGRect(origin: .zero, size: frame.size)
         content.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
@@ -3712,12 +3721,19 @@ class WidgetDocumentView: NSView {
     }
 
     private let content = CALayer()
-    private let alignmentLock = NSLock()
-    private var anchorHistory: [(height: CGFloat, anchor: CGFloat, time: CFTimeInterval)] = []
-    private var anchorTotal: CGFloat = 0
-    private var presentedAnchor: CGFloat = 0
-    private var presentedHeight: CGFloat = 0
-    private var resizeInstallsUntil: CFTimeInterval = 0
+    /// Keeps the content in step with the height on screen; the executor and the main thread both move it.
+    private struct Alignment {
+        var anchorHistory: [(height: CGFloat, anchor: CGFloat, time: CFTimeInterval)] = []
+        var anchorTotal: CGFloat = 0
+        var presentedAnchor: CGFloat = 0
+        var presentedHeight: CGFloat = 0
+        var resizeInstallsUntil: CFTimeInterval = 0
+
+        func anchor(forHeight height: CGFloat) -> CGFloat? {
+            return anchorHistory.last(where: { abs($0.height - height) < 0.5 })?.anchor
+        }
+    }
+    private let alignment = Mutex(Alignment())
     private var retiredGridLayers: [CALayer] = []
 
     var contentLayer: CALayer? {
@@ -3725,37 +3741,27 @@ class WidgetDocumentView: NSView {
     }
 
     func noteAnchorShift(_ shift: CGFloat, height: CGFloat) {
-        alignmentLock.lock()
-        let now = CACurrentMediaTime()
-        if anchorHistory.count >= 2, abs(anchorHistory[anchorHistory.count - 2].height - height) < 0.5, now - anchorHistory[anchorHistory.count - 2].time < 0.05 {
-            anchorTotal = anchorHistory[anchorHistory.count - 2].anchor
-        } else {
-            anchorTotal += shift
+        alignment.withLock { state in
+            let now = CACurrentMediaTime()
+            let count = state.anchorHistory.count
+            if count >= 2, abs(state.anchorHistory[count - 2].height - height) < 0.5, now - state.anchorHistory[count - 2].time < 0.05 {
+                state.anchorTotal = state.anchorHistory[count - 2].anchor
+            } else {
+                state.anchorTotal += shift
+            }
+            state.anchorHistory.append((height, state.anchorTotal, now))
+            if state.anchorHistory.count > 32 {
+                state.anchorHistory.removeFirst(state.anchorHistory.count - 32)
+            }
         }
-        anchorHistory.append((height, anchorTotal, now))
-        if anchorHistory.count > 32 {
-            anchorHistory.removeFirst(anchorHistory.count - 32)
-        }
-        alignmentLock.unlock()
     }
 
-    private func anchor(forHeight height: CGFloat) -> CGFloat? {
-        return anchorHistory.last(where: { abs($0.height - height) < 0.5 })?.anchor
-    }
-
-    private final class InstallGate {
-        private let lock = NSLock()
-        private var claimed = false
+    private final class InstallGate: Sendable {
+        private let claimed = Atomic<Bool>(false)
         let finished = DispatchSemaphore(value: 0)
 
         func claim() -> Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            if claimed {
-                return false
-            }
-            claimed = true
-            return true
+            !claimed.exchange(true, ordering: .acquiringAndReleasing)
         }
     }
 
@@ -3775,32 +3781,34 @@ class WidgetDocumentView: NSView {
     static let gateDisabled = ProcessInfo.processInfo.environment["TW_NO_GATE"] != nil
 
     func scheduleInstall(height: CGFloat, schedule: @escaping (@escaping () -> Void) -> Void, _ body: @escaping () -> Void) {
-        alignmentLock.lock()
-        let now = CACurrentMediaTime()
-        if presentedHeight > 0 && abs(height - presentedHeight) >= 0.5 {
-            resizeInstallsUntil = now + WidgetDocumentView.resizeInstallWindow
+        let changesHeight = alignment.withLock { state in
+            let now = CACurrentMediaTime()
+            if state.presentedHeight > 0 && abs(height - state.presentedHeight) >= 0.5 {
+                state.resizeInstallsUntil = now + WidgetDocumentView.resizeInstallWindow
+            }
+            return now < state.resizeInstallsUntil
         }
-        let changesHeight = now < resizeInstallsUntil
-        alignmentLock.unlock()
         guard changesHeight, !WidgetDocumentView.gateDisabled else {
             schedule(body)
             return
         }
+        // `body` runs exactly once: here, or on the main thread while this thread waits for it.
+        nonisolated(unsafe) let body = body
         schedule {
             if Thread.isMainThread {
-                body()
+                unsafe body()
                 return
             }
             let gate = InstallGate()
             DispatchQueue.main.async {
                 if gate.claim() {
-                    body()
+                    unsafe body()
                 }
                 gate.finished.signal()
             }
             if gate.finished.wait(timeout: .now() + WidgetDocumentView.installOnMainTimeout) == .timedOut {
                 if gate.claim() {
-                    body()
+                    unsafe body()
                 } else {
                     gate.finished.wait()
                 }
@@ -3808,10 +3816,11 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    private func layoutContent(viewSize: CGSize) {
+    /// Called under `alignment`.
+    private func layoutContent(viewSize: CGSize, _ state: borrowing Alignment) {
         var offset: CGFloat = 0
-        if presentedHeight > 0, abs(viewSize.height - presentedHeight) >= 0.5, let viewAnchor = anchor(forHeight: viewSize.height) {
-            offset = viewAnchor - presentedAnchor
+        if state.presentedHeight > 0, abs(viewSize.height - state.presentedHeight) >= 0.5, let viewAnchor = state.anchor(forHeight: viewSize.height) {
+            offset = viewAnchor - state.presentedAnchor
         }
         let frame = CGRect(origin: CGPoint(x: 0, y: offset), size: viewSize)
         if content.frame != frame {
@@ -3829,15 +3838,12 @@ class WidgetDocumentView: NSView {
     }
 
     var alignmentDebug: String {
-        alignmentLock.lock()
-        defer { alignmentLock.unlock() }
-        return String(format: "view %.0f presented %.0f origin %.0f pres %.0f", size.height, presentedHeight, content.frame.origin.y, content.presentation()?.frame.origin.y ?? -999)
+        let presented = alignment.withLock { $0.presentedHeight }
+        return unsafe String(format: "view %.0f presented %.0f origin %.0f pres %.0f", size.height, presented, content.frame.origin.y, content.presentation()?.frame.origin.y ?? -999)
     }
 
     func hasPresented(height: CGFloat) -> Bool {
-        alignmentLock.lock()
-        defer { alignmentLock.unlock() }
-        return abs(presentedHeight - height) < 0.5
+        alignment.withLock { abs($0.presentedHeight - height) < 0.5 }
     }
 
     func presentAlignment(for document: LHDocument) {
@@ -3849,57 +3855,53 @@ class WidgetDocumentView: NSView {
             layer.twRemoveFromSuperlayer()
         }
         retiredGridLayers.removeAll()
-        alignmentLock.lock()
-        presentedHeight = height
-        presentedAnchor = anchor(forHeight: height) ?? anchorTotal
-        layoutContent(viewSize: size)
-        alignmentLock.unlock()
+        let viewSize = size
+        alignment.withLock { state in
+            state.presentedHeight = height
+            state.presentedAnchor = state.anchor(forHeight: height) ?? state.anchorTotal
+            layoutContent(viewSize: viewSize, state)
+        }
     }
 
     required init?(coder: NSCoder) {
         fatalError()
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    @MainActor override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = newSize.width != frame.width
         let heightChanged = newSize.height != frame.height
         super.setFrameSize(newSize)
         captureSize(newSize)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        alignmentLock.lock()
-        layoutContent(viewSize: newSize)
-        alignmentLock.unlock()
+        alignment.withLock { layoutContent(viewSize: newSize, $0) }
         CATransaction.commit()
         if widthChanged || heightChanged {
             toOwner { $0.viewResized() }
         }
     }
 
-    let drawStatsLock = NSLock()
-    private var drawStats = (count: 0, total: 0.0, worst: 0.0)
+    private struct DrawStats {
+        var count = 0, total = 0.0, worst = 0.0
+        var asyncJobs = 0, asyncInstalled = 0
+    }
+    private let drawStats = Mutex(DrawStats())
     var drawMilliseconds: Double {
-        drawStatsLock.lock()
-        defer { drawStatsLock.unlock() }
-        return drawStats.total
+        drawStats.withLock { $0.total }
     }
     var drawCount: Int {
-        drawStatsLock.lock()
-        defer { drawStatsLock.unlock() }
-        return drawStats.count
+        drawStats.withLock { $0.count }
     }
     var drawMaxMilliseconds: Double {
-        drawStatsLock.lock()
-        defer { drawStatsLock.unlock() }
-        return drawStats.worst
+        drawStats.withLock { $0.worst }
     }
 
     func recordDraw(_ spent: Double) {
-        drawStatsLock.lock()
-        drawStats.count += 1
-        drawStats.total += spent
-        drawStats.worst = max(drawStats.worst, spent)
-        drawStatsLock.unlock()
+        drawStats.withLock { stats in
+            stats.count += 1
+            stats.total += spent
+            stats.worst = max(stats.worst, spent)
+        }
     }
     private final class Surface {
         let surface: IOSurfaceRef
@@ -3916,8 +3918,8 @@ class WidgetDocumentView: NSView {
                 IOSurfaceSetValue(surface, kIOSurfaceColorSpace, plist)
             }
             IOSurfaceLock(surface, [], nil)
-            let base = IOSurfaceGetBaseAddress(surface)
-            let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(surface), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            let base = unsafe IOSurfaceGetBaseAddress(surface)
+            let context = unsafe CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(surface), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
             IOSurfaceUnlock(surface, [], nil)
             guard let made = context else {
                 return nil
@@ -3933,30 +3935,35 @@ class WidgetDocumentView: NSView {
     static let recycleSurfaces = ProcessInfo.processInfo.environment["TW_NO_SURFACE_RECYCLE"] == nil
     static let surfaceSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     static let screenTagged = ProcessInfo.processInfo.environment["TW_SURFACE_SCREEN"] != nil
-    static var verify = ProcessInfo.processInfo.environment["TW_VERIFY"] != nil
+    /// Test knobs, like `layerTiles` and `tileHeight`.
+    private static let verifyValue = Atomic<Bool>(ProcessInfo.processInfo.environment["TW_VERIFY"] != nil)
+    static var verify: Bool {
+        get { verifyValue.load(ordering: .relaxed) }
+        set { verifyValue.store(newValue, ordering: .relaxed) }
+    }
     private(set) var verifiedFrames = 0
     private(set) var mismatchedFrames = 0
 
     private func verifyFrame(_ surface: Surface, document: LHDocument, rect: CGRect, scale: CGFloat, space: CGColorSpace) {
-        guard let fresh = document.copyTileImage(maxWidth: bounds.width, rect: rect, scale: scale), fresh.width == surface.width, fresh.height == surface.height,
-              let context = CGContext(data: nil, width: surface.width, height: surface.height, bitsPerComponent: 8, bytesPerRow: surface.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let fresh = document.copyTileImage(maxWidth: size.width, rect: rect, scale: scale), fresh.width == surface.width, fresh.height == surface.height,
+              let context = unsafe CGContext(data: nil, width: surface.width, height: surface.height, bitsPerComponent: 8, bytesPerRow: surface.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return
         }
         context.setBlendMode(.copy)
         context.draw(fresh, in: CGRect(x: 0, y: 0, width: surface.width, height: surface.height))
         IOSurfaceLock(surface.surface, .readOnly, nil)
         defer { IOSurfaceUnlock(surface.surface, .readOnly, nil) }
-        guard let a = context.data, let b = IOSurfaceGetBaseAddress(surface.surface) as UnsafeMutableRawPointer? else {
+        guard let a = unsafe context.data, let b = unsafe IOSurfaceGetBaseAddress(surface.surface) as UnsafeMutableRawPointer? else {
             return
         }
         let rowA = context.bytesPerRow, rowB = IOSurfaceGetBytesPerRow(surface.surface)
         var worst = 0
         var worstAt = (0, 0)
         for y in 0..<surface.height {
-            let pa = a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
-            let pb = b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
+            let pa = unsafe a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
+            let pb = unsafe b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
             for x in 0..<(surface.width * 4) {
-                let d = abs(Int(pa[x]) - Int(pb[x]))
+                let d = unsafe abs(Int(pa[x]) - Int(pb[x]))
                 if d > worst {
                     worst = d
                     worstAt = (x / 4, y)
@@ -3968,7 +3975,7 @@ class WidgetDocumentView: NSView {
         }
         verifiedFrames += 1
         WidgetSVGLayers.tally(verified: 1, mismatched: 0)
-        let tiled = rect.width < bounds.width - 0.5 || rect.height < max(1, ceil(document.size.height)) - 0.5
+        let tiled = rect.width < size.width - 0.5 || rect.height < max(1, ceil(document.size.height)) - 0.5
         if worst > (tiled ? 2 : 1) {
             mismatchedFrames += 1
             WidgetSVGLayers.tally(verified: 0, mismatched: 1)
@@ -4023,11 +4030,7 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    private lazy var preparedDisplay: PreparedDisplay = {
-        let display = PreparedDisplay()
-        display.drawer = drawer
-        return display
-    }()
+    private let preparedDisplay = PreparedDisplay()
 
     static let prepareQueue = DispatchQueue(label: "twidget.tiles.prepare", qos: .userInitiated, attributes: .concurrent)
     private(set) var preparing = false
@@ -4126,7 +4129,8 @@ class WidgetDocumentView: NSView {
                 made.append((job.index, rect, surface.surface))
             }
             let spent = (CACurrentMediaTime() - start) * 1000
-            let finish = {
+            // Made on the raster queue, run once on the executor.
+            nonisolated(unsafe) let finish = {
                 guard let self = self else {
                     return
                 }
@@ -4169,35 +4173,41 @@ class WidgetDocumentView: NSView {
             }
             if synchronously {
                 if let view = self {
-                    view.scheduleInstall(height: drawnHeight, schedule: { $0() }, finish)
+                    view.scheduleInstall(height: drawnHeight, schedule: { $0() }, unsafe finish)
                 } else {
-                    finish()
+                    unsafe finish()
                 }
             } else if let schedule = schedule {
                 if let view = self {
-                    view.scheduleInstall(height: drawnHeight, schedule: schedule, finish)
+                    unsafe view.scheduleInstall(height: drawnHeight, schedule: schedule, finish)
                 } else {
-                    schedule(finish)
+                    unsafe schedule(finish)
                 }
             } else {
-                DispatchQueue.main.async(execute: finish)
+                DispatchQueue.main.async { unsafe finish() }
             }
         }
         if synchronously {
             draw()
         } else {
-            WidgetDocumentView.prepareQueue.async(execute: draw)
+            nonisolated(unsafe) let raster = draw
+            WidgetDocumentView.prepareQueue.async { unsafe raster() }
         }
         return true
     }
 
     static let verifyPrepared = ProcessInfo.processInfo.environment["TW_VERIFY_PREPARE"] != nil
-    static var preparedChecks = 0
-    static var preparedWorstDiff = 0
+    private struct PreparedChecks {
+        var checks = 0, worstDiff = 0, mismatches = 0, big = 0
+        var byLabel: [String: Int] = [:]
+    }
+    private static let preparedCounts = Mutex(PreparedChecks())
+    static var preparedChecks: Int { preparedCounts.withLock { $0.checks } }
+    static var preparedWorstDiff: Int { preparedCounts.withLock { $0.worstDiff } }
 
     private static func checkPrepared(_ surface: IOSurfaceRef, document: LHDocument, rect: CGRect, width: CGFloat, scale: CGFloat, label: String = "prepare") {
         let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
-        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: surfaceSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let context = unsafe CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: surfaceSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return
         }
         context.saveGState()
@@ -4213,17 +4223,17 @@ class WidgetDocumentView: NSView {
         }
         IOSurfaceLock(surface, .readOnly, nil)
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
-        guard let a = context.data, let b = IOSurfaceGetBaseAddress(surface) as UnsafeMutableRawPointer? else {
+        guard let a = unsafe context.data, let b = unsafe IOSurfaceGetBaseAddress(surface) as UnsafeMutableRawPointer? else {
             return
         }
         let rowA = context.bytesPerRow, rowB = IOSurfaceGetBytesPerRow(surface)
         var worst = 0
         var box = (x0: Int.max, y0: Int.max, x1: -1, y1: -1)
         for y in 0..<h {
-            let pa = a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
-            let pb = b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
+            let pa = unsafe a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
+            let pb = unsafe b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
             for x in 0..<(w * 4) {
-                let d = abs(Int(pa[x]) - Int(pb[x]))
+                let d = unsafe abs(Int(pa[x]) - Int(pb[x]))
                 worst = max(worst, d)
                 if d > 2 {
                     box = (min(box.x0, x / 4), min(box.y0, y), max(box.x1, x / 4), max(box.y1, y))
@@ -4233,12 +4243,17 @@ class WidgetDocumentView: NSView {
         if worst > 40, ProcessInfo.processInfo.environment["TW_VERIFY_PREPARE_DUMP"] != nil {
             print("PREPARE DIFF box=\(box) of \(w)x\(h)")
         }
-        preparedChecks += 1
-        preparedWorstDiff = max(preparedWorstDiff, worst)
+        let bigMismatches = preparedCounts.withLock { counts in
+            counts.checks += 1
+            counts.worstDiff = max(counts.worstDiff, worst)
+            if worst > 2 {
+                counts.mismatches += 1
+                counts.byLabel[label + (worst > 16 ? ">16" : "<=16"), default: 0] += 1
+                if worst > 40 { counts.big += 1 }
+            }
+            return counts.big
+        }
         if worst > 2 {
-            preparedMismatches += 1
-            mismatchByLabel[label + (worst > 16 ? ">16" : "<=16"), default: 0] += 1
-            if worst > 40 { bigMismatches += 1 }
             if worst > 40, bigMismatches <= 4, let dir = ProcessInfo.processInfo.environment["TW_VERIFY_PREPARE_DUMP"] {
                 let rep = NSBitmapImageRep(cgImage: fresh)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/fresh\(bigMismatches).png"))
@@ -4254,12 +4269,11 @@ class WidgetDocumentView: NSView {
             }
         }
     }
-    static var preparedMismatches = 0
-    static var bigMismatches = 0
-    static var mismatchByLabel: [String: Int] = [:]
+    static var preparedMismatches: Int { preparedCounts.withLock { $0.mismatches } }
 
     public static var preparedReport: String {
-        return "prepared checks=\(preparedChecks) worst diff=\(preparedWorstDiff) mismatches=\(preparedMismatches) big=\(bigMismatches) \(mismatchByLabel)"
+        let counts = preparedCounts.withLock { $0 }
+        return "prepared checks=\(counts.checks) worst diff=\(counts.worstDiff) mismatches=\(counts.mismatches) big=\(counts.big) \(counts.byLabel)"
     }
 
     private func unprepare(_ tile: Tile) {
@@ -4382,10 +4396,14 @@ class WidgetDocumentView: NSView {
     func insertOverlay(_ overlay: CALayer) {
         rootLayer?.twInsertSublayer(overlay, at: UInt32(tiles.count))
     }
-    static var layerTiles = ProcessInfo.processInfo.environment["TW_SURFACE_TILES"] == nil && ProcessInfo.processInfo.environment["TW_VERIFY"] == nil
+    private static let layerTilesValue = Atomic<Bool>(ProcessInfo.processInfo.environment["TW_SURFACE_TILES"] == nil && ProcessInfo.processInfo.environment["TW_VERIFY"] == nil)
+    static var layerTiles: Bool {
+        get { layerTilesValue.load(ordering: .relaxed) }
+        set { layerTilesValue.store(newValue, ordering: .relaxed) }
+    }
 
     static let damageTrace = ProcessInfo.processInfo.environment["TW_DAMAGE_TRACE"] != nil
-    static var damageMisses = 0
+    private static let damageMisses = Atomic<Int>(0)
 
     var staleTileCount: Int {
         guard let document = document else {
@@ -4402,8 +4420,8 @@ class WidgetDocumentView: NSView {
 
     private static func checkBase(_ surface: IOSurfaceRef, document: LHDocument, rect: CGRect, dirty: CGRect, scale: CGFloat, history: [String], label: String) {
         if let box = differs(surface, document: document, rect: rect, dirty: dirty, scale: scale) {
-            damageMisses += 1
-            print("DAMAGE MISS \(damageMisses) \(label) tile=\(rect) dirty=\(dirty) outside=\(box)")
+            let misses = damageMisses.wrappingAdd(1, ordering: .relaxed).newValue
+            print("DAMAGE MISS \(misses) \(label) tile=\(rect) dirty=\(dirty) outside=\(box)")
             for line in history.suffix(12) {
                 print("  | \(line)")
             }
@@ -4412,7 +4430,7 @@ class WidgetDocumentView: NSView {
 
     private static func differs(_ surface: IOSurfaceRef, document: LHDocument, rect: CGRect, dirty: CGRect, scale: CGFloat) -> (x0: Int, y0: Int, x1: Int, y1: Int)? {
         let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
-        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: surfaceSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let context = unsafe CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: surfaceSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return nil
         }
         context.translateBy(x: 0, y: CGFloat(h))
@@ -4423,7 +4441,7 @@ class WidgetDocumentView: NSView {
         document.draw(in: context, origin: .zero, clip: rect.insetBy(dx: -cullMargin, dy: -cullMargin))
         IOSurfaceLock(surface, .readOnly, nil)
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
-        guard let a = context.data, let b = IOSurfaceGetBaseAddress(surface) as UnsafeMutableRawPointer? else {
+        guard let a = unsafe context.data, let b = unsafe IOSurfaceGetBaseAddress(surface) as UnsafeMutableRawPointer? else {
             return nil
         }
         let local = dirty.isNull ? CGRect.null : dirty.intersection(rect).offsetBy(dx: -rect.minX, dy: -rect.minY)
@@ -4432,10 +4450,10 @@ class WidgetDocumentView: NSView {
         let rowA = context.bytesPerRow, rowB = IOSurfaceGetBytesPerRow(surface)
         var box = (x0: Int.max, y0: Int.max, x1: -1, y1: -1)
         for y in 0..<h {
-            let pa = a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
-            let pb = b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
+            let pa = unsafe a.advanced(by: y * rowA).assumingMemoryBound(to: UInt8.self)
+            let pb = unsafe b.advanced(by: y * rowB).assumingMemoryBound(to: UInt8.self)
             for x in 0..<w where !(x >= x0 && x < x1 && y >= y0 && y < y1) {
-                for c in 0..<4 where abs(Int(pa[x * 4 + c]) - Int(pb[x * 4 + c])) > 2 {
+                for c in 0..<4 where unsafe abs(Int(pa[x * 4 + c]) - Int(pb[x * 4 + c])) > 2 {
                     box = (min(box.x0, x), min(box.y0, y), max(box.x1, x), max(box.y1, y))
                 }
             }
@@ -4449,7 +4467,7 @@ class WidgetDocumentView: NSView {
             guard WidgetDocumentView.damageTrace else {
                 return
             }
-            history.append(String(format: "%.3f ", CACurrentMediaTime().truncatingRemainder(dividingBy: 1000)) + text())
+            unsafe history.append(String(format: "%.3f ", CACurrentMediaTime().truncatingRemainder(dividingBy: 1000)) + text())
             if history.count > 40 {
                 history.removeFirst(history.count - 40)
             }
@@ -4570,26 +4588,25 @@ class WidgetDocumentView: NSView {
 
     static let backingStore = ProcessInfo.processInfo.environment["TW_BACKING"] != nil
     static let eightBitTiles = ProcessInfo.processInfo.environment["TW_DEEP_TILES"] == nil
-    static var tileHeight: CGFloat = ProcessInfo.processInfo.environment["TW_TILE"].flatMap { Double($0) }.map { CGFloat($0) } ?? 128
+    private static let tileHeightValue = Mutex<CGFloat>(ProcessInfo.processInfo.environment["TW_TILE"].flatMap { Double($0) }.map { CGFloat($0) } ?? 128)
+    static var tileHeight: CGFloat {
+        get { tileHeightValue.withLock { $0 } }
+        set { tileHeightValue.withLock { $0 = newValue } }
+    }
 
-    override var wantsUpdateLayer: Bool {
+    @MainActor override var wantsUpdateLayer: Bool {
         return !WidgetDocumentView.backingStore
     }
 
     static let asyncFullTiles = ProcessInfo.processInfo.environment["TW_ASYNC_FULL"] != nil
-    static var asyncTiles = ProcessInfo.processInfo.environment["TW_SYNC_TILES"] == nil
+    static let asyncTiles = ProcessInfo.processInfo.environment["TW_SYNC_TILES"] == nil
     var asyncAllowed = false
     private var asyncDirty: [Int: CGRect] = [:]
-    private var asyncCounts = (jobs: 0, installed: 0)
     var asyncTileJobs: Int {
-        drawStatsLock.lock()
-        defer { drawStatsLock.unlock() }
-        return asyncCounts.jobs
+        drawStats.withLock { $0.asyncJobs }
     }
     var asyncTilesInstalled: Int {
-        drawStatsLock.lock()
-        defer { drawStatsLock.unlock() }
-        return asyncCounts.installed
+        drawStats.withLock { $0.asyncInstalled }
     }
 
     private var canInvalidateAsync: Bool {
@@ -4664,9 +4681,7 @@ class WidgetDocumentView: NSView {
             return
         }
         preparing = true
-        drawStatsLock.lock()
-        asyncCounts.jobs += 1
-        drawStatsLock.unlock()
+        drawStats.withLock { $0.asyncJobs += 1 }
         let syncEpoch = syncInvalidations
         let lifetime = rasterLifetime
         let space = WidgetDocumentView.surfaceSpace
@@ -4693,7 +4708,7 @@ class WidgetDocumentView: NSView {
                 let changed = WidgetDocumentView.rasterDamage(dirty, tile: rect, scale: scale)
                 var usedSpare = false
                 var target: (surface: IOSurfaceRef, context: CGContext)?
-                if let spare = job.spare, IOSurfaceGetWidth(spare) == width, IOSurfaceGetHeight(spare) == height, !IOSurfaceIsInUse(spare), let base = job.base, IOSurfaceGetWidth(base) == width, IOSurfaceGetHeight(base) == height, let context = CGContext(data: IOSurfaceGetBaseAddress(spare), width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(spare), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+                if let spare = job.spare, IOSurfaceGetWidth(spare) == width, IOSurfaceGetHeight(spare) == height, !IOSurfaceIsInUse(spare), let base = job.base, IOSurfaceGetWidth(base) == width, IOSurfaceGetHeight(base) == height, let context = unsafe CGContext(data: IOSurfaceGetBaseAddress(spare), width: width, height: height, bitsPerComponent: 8, bytesPerRow: IOSurfaceGetBytesPerRow(spare), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
                     target = (spare, context)
                     usedSpare = true
                 } else if let surface = Surface(width: width, height: height, space: space) {
@@ -4711,10 +4726,10 @@ class WidgetDocumentView: NSView {
                     dirty = dirty.union(job.spareStale.intersection(rect))
                 } else if let base = job.base, IOSurfaceGetWidth(base) == width, IOSurfaceGetHeight(base) == height {
                     IOSurfaceLock(base, .readOnly, nil)
-                    let from = IOSurfaceGetBaseAddress(base), to = IOSurfaceGetBaseAddress(targetSurface)
+                    let from = unsafe IOSurfaceGetBaseAddress(base), to = unsafe IOSurfaceGetBaseAddress(targetSurface)
                     let fromRow = IOSurfaceGetBytesPerRow(base), toRow = IOSurfaceGetBytesPerRow(targetSurface)
                     for y in 0..<height {
-                        memcpy(to.advanced(by: y * toRow), from.advanced(by: y * fromRow), width * 4)
+                        unsafe memcpy(to.advanced(by: y * toRow), from.advanced(by: y * fromRow), width * 4)
                     }
                     IOSurfaceUnlock(base, .readOnly, nil)
                 } else {
@@ -4751,7 +4766,8 @@ class WidgetDocumentView: NSView {
                 made.append((job.index, rect, targetSurface, job.base != nil && (usedSpare || dirty != rect), changed, usedSpare))
             }
             WidgetTileStats.add(stats)
-            let finish = {
+            // Made on the raster queue, run once on the executor.
+            nonisolated(unsafe) let finish = {
                 guard let self = self else {
                     return
                 }
@@ -4782,9 +4798,7 @@ class WidgetDocumentView: NSView {
                         self.settleSpare(tile, previous: previous, item: (item.partial, item.dirty, item.usedSpare))
                         tile.prepared = true
                         installed.insert(item.index)
-                        self.drawStatsLock.lock()
-                        self.asyncCounts.installed += 1
-                        self.drawStatsLock.unlock()
+                        self.drawStats.withLock { $0.asyncInstalled += 1 }
                     }
                     self.presentAlignment(height: drawnHeight)
                     if explicit {
@@ -4807,30 +4821,31 @@ class WidgetDocumentView: NSView {
             }
             if synchronously {
                 if let view = self {
-                    view.scheduleInstall(height: drawnHeight, schedule: { $0() }, finish)
+                    view.scheduleInstall(height: drawnHeight, schedule: { $0() }, unsafe finish)
                 } else {
-                    finish()
+                    unsafe finish()
                 }
             } else if let schedule = schedule {
                 if let view = self {
-                    view.scheduleInstall(height: drawnHeight, schedule: schedule, finish)
+                    unsafe view.scheduleInstall(height: drawnHeight, schedule: schedule, finish)
                 } else {
-                    schedule(finish)
+                    unsafe schedule(finish)
                 }
             } else {
-                DispatchQueue.main.async(execute: finish)
+                DispatchQueue.main.async { unsafe finish() }
             }
         }
         if synchronously {
             draw()
         } else {
-            WidgetDocumentView.prepareQueue.async(execute: draw)
+            nonisolated(unsafe) let raster = draw
+            WidgetDocumentView.prepareQueue.async { unsafe raster() }
         }
     }
 
     func invalidate(_ rects: [CGRect]) {
         for rect in rects {
-            let visible = rect.intersection(bounds)
+            let visible = rect.intersection(CGRect(origin: .zero, size: size))
             if !visible.isNull {
                 dirtyArea += visible.width * visible.height
             }
@@ -4884,7 +4899,7 @@ class WidgetDocumentView: NSView {
 
     func invalidate(_ rect: CGRect?) {
         if rect == nil {
-            dirtyArea += bounds.width * bounds.height
+            dirtyArea += size.width * size.height
         }
         if detached {
             invalidateDetached(rect.map { [$0] })
@@ -4897,8 +4912,8 @@ class WidgetDocumentView: NSView {
         drawsSynchronously = true
         syncInvalidations += 1
         if WidgetDocumentView.backingStore {
-            if let rect = rect {
-                setNeedsDisplay(rect)
+            if let rect = rect, Thread.isMainThread {
+                MainActor.assumeIsolated { setNeedsDisplay(rect) }
             } else {
                 markNeedsDisplay()
             }
@@ -4931,29 +4946,21 @@ class WidgetDocumentView: NSView {
         markNeedsDisplay()
     }
 
-    private static let screenScaleLock = NSLock()
-    private static var screenScaleValue: CGFloat = 2
-    private let scaleLock = NSLock()
-    private var windowScale: CGFloat?
+    private static let screenScaleValue = Mutex<CGFloat>(2)
+    private let windowScale = Mutex<CGFloat?>(nil)
 
     private static var screenScale: CGFloat {
         get {
-            screenScaleLock.lock()
-            defer { screenScaleLock.unlock() }
-            return screenScaleValue
+            screenScaleValue.withLock { $0 }
         }
         set {
-            screenScaleLock.lock()
-            screenScaleValue = newValue
-            screenScaleLock.unlock()
+            screenScaleValue.withLock { $0 = newValue }
         }
     }
 
-    private func refreshWindowScale() {
-        let value = window?.backingScaleFactor
-        scaleLock.lock()
-        windowScale = value
-        scaleLock.unlock()
+    @MainActor private func refreshWindowScale() {
+        let value = unsafe window?.backingScaleFactor
+        windowScale.withLock { $0 = value }
         if let main = NSScreen.main {
             WidgetDocumentView.screenScale = main.backingScaleFactor
         }
@@ -4961,17 +4968,17 @@ class WidgetDocumentView: NSView {
 
     var scale: CGFloat {
         if Thread.isMainThread {
-            if let window = window {
-                return window.backingScaleFactor
+            return MainActor.assumeIsolated {
+                if let window = unsafe window {
+                    return window.backingScaleFactor
+                }
+                if let main = NSScreen.main {
+                    WidgetDocumentView.screenScale = main.backingScaleFactor
+                }
+                return WidgetDocumentView.screenScale
             }
-            if let main = NSScreen.main {
-                WidgetDocumentView.screenScale = main.backingScaleFactor
-            }
-            return WidgetDocumentView.screenScale
         }
-        scaleLock.lock()
-        let cached = windowScale
-        scaleLock.unlock()
+        let cached = windowScale.withLock { $0 }
         return cached ?? WidgetDocumentView.screenScale
     }
 
@@ -4983,13 +4990,13 @@ class WidgetDocumentView: NSView {
             return
         }
         if Thread.isMainThread {
-            needsDisplay = true
+            MainActor.assumeIsolated { needsDisplay = true }
         } else {
             displayPending = true
         }
     }
 
-    override func viewDidChangeBackingProperties() {
+    @MainActor override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         refreshWindowScale()
         captureWindowState()
@@ -5081,7 +5088,7 @@ class WidgetDocumentView: NSView {
     private var appliedSpace: CGColorSpace?
 
     private func syncGrid(layer: CALayer, document: LHDocument, scale: CGFloat) -> (columns: Int, tileSize: CGFloat, height: CGFloat, space: CGColorSpace)? {
-        let space = WidgetDocumentView.screenTagged ? (window?.colorSpace?.cgColorSpace ?? WidgetDocumentView.surfaceSpace) : WidgetDocumentView.surfaceSpace
+        let space = WidgetDocumentView.screenTagged ? (windowState.colorSpace ?? WidgetDocumentView.surfaceSpace) : WidgetDocumentView.surfaceSpace
         let documentHeight = document.size.height
         guard let pixels = widgetRasterPixelSize(width: size.width, height: documentHeight, scale: scale) else {
             removeTiles()
@@ -5181,7 +5188,7 @@ class WidgetDocumentView: NSView {
         markNeedsDisplay()
     }
 
-    override func updateLayer() {
+    @MainActor override func updateLayer() {
         if detached {
             return
         }
@@ -5310,36 +5317,28 @@ class WidgetDocumentView: NSView {
         var verticalScrollRegions: [CGRect] = []
     }
 
-    private let windowStateLock = NSLock()
-    private var lockedWindowState = WindowState()
+    private let lockedWindowState = Mutex(WindowState())
 
     var windowState: WindowState {
-        windowStateLock.lock()
-        defer { windowStateLock.unlock() }
-        return lockedWindowState
+        lockedWindowState.withLock { $0 }
     }
 
     private var occlusionTrusted = false
 
-    private static let lastSpaceLock = NSLock()
-    private static var lastSpace: CGColorSpace?
+    private static let lastSpace = Mutex<CGColorSpace?>(nil)
 
     static var lastWindowSpace: CGColorSpace? {
         get {
-            lastSpaceLock.lock()
-            defer { lastSpaceLock.unlock() }
-            return lastSpace
+            lastSpace.withLock { $0 }
         }
         set {
-            lastSpaceLock.lock()
-            lastSpace = newValue
-            lastSpaceLock.unlock()
+            lastSpace.withLock { $0 = newValue }
         }
     }
 
-    func captureWindowState() {
+    @preconcurrency @MainActor func captureWindowState() {
         var state = WindowState()
-        if let window = window {
+        if let window = unsafe window {
             state.inWindow = true
             state.hidden = isHiddenOrHasHiddenAncestor
             state.occlusionVisible = window.occlusionState.contains(.visible)
@@ -5356,40 +5355,38 @@ class WidgetDocumentView: NSView {
             }
         }
         state.occlusionTrusted = occlusionTrusted
-        windowStateLock.lock()
-        state.size = lockedWindowState.size
-        state.scrollRegions = lockedWindowState.scrollRegions
-        state.horizontalScrollRegions = lockedWindowState.horizontalScrollRegions
-        state.verticalScrollRegions = lockedWindowState.verticalScrollRegions
-        lockedWindowState = state
-        windowStateLock.unlock()
+        let captured = state
+        lockedWindowState.withLock { current in
+            var state = captured
+            state.size = current.size
+            state.scrollRegions = current.scrollRegions
+            state.horizontalScrollRegions = current.horizontalScrollRegions
+            state.verticalScrollRegions = current.verticalScrollRegions
+            current = state
+        }
     }
 
     var size: CGSize {
-        windowStateLock.lock()
-        defer { windowStateLock.unlock() }
-        return lockedWindowState.size
+        lockedWindowState.withLock { $0.size }
     }
 
-    private func captureSize(_ size: CGSize) {
-        windowStateLock.lock()
-        lockedWindowState.size = size
-        windowStateLock.unlock()
+    nonisolated private func captureSize(_ size: CGSize) {
+        lockedWindowState.withLock { $0.size = size }
     }
 
     func publishScrollRegions(_ regions: [CGRect], horizontal: [CGRect], vertical: [CGRect]) {
-        windowStateLock.lock()
-        lockedWindowState.scrollRegions = regions
-        lockedWindowState.horizontalScrollRegions = horizontal
-        lockedWindowState.verticalScrollRegions = vertical
-        windowStateLock.unlock()
+        lockedWindowState.withLock { state in
+            state.scrollRegions = regions
+            state.horizontalScrollRegions = horizontal
+            state.verticalScrollRegions = vertical
+        }
     }
 
     var detached: Bool {
         return !(owner?.executorIsMain() ?? true)
     }
 
-    func toOwner(_ block: @escaping (LiteHTMLWidgetRenderer) -> Void) {
+    nonisolated func toOwner(_ block: @escaping @Sendable (LiteHTMLWidgetRenderer) -> Void) {
         guard let owner = owner else {
             return
         }
@@ -5404,12 +5401,12 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    override func viewDidHide() {
+    @MainActor override func viewDidHide() {
         super.viewDidHide()
         captureWindowState()
     }
 
-    override func viewDidUnhide() {
+    @MainActor override func viewDidUnhide() {
         super.viewDidUnhide()
         captureWindowState()
         if detached {
@@ -5417,7 +5414,7 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    override func viewDidMoveToWindow() {
+    @MainActor override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         refreshWindowScale()
         if displayPending {
@@ -5436,24 +5433,26 @@ class WidgetDocumentView: NSView {
         keyObservers = []
         occlusionTrusted = false
         captureWindowState()
-        if let window = window {
+        if let window = unsafe window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
                 keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    self?.captureWindowState()
+                    MainActor.assumeIsolated { self?.captureWindowState() }
                     self?.toOwner { $0.keyChanged() }
                 })
             }
             keyObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeBackingPropertiesNotification, object: window, queue: .main) { [weak self] _ in
-                self?.captureWindowState()
+                MainActor.assumeIsolated { self?.captureWindowState() }
                 self?.toOwner { $0.environmentChanged() }
             })
             screenObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
-                self?.captureWindowState()
+                MainActor.assumeIsolated { self?.captureWindowState() }
                 self?.toOwner { $0.environmentChanged() }
             }
             occlusionObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-                self?.occlusionTrusted = true
-                self?.captureWindowState()
+                MainActor.assumeIsolated {
+                    self?.occlusionTrusted = true
+                    self?.captureWindowState()
+                }
                 self?.toOwner { $0.setVisible($0.isHostVisible) }
             }
         }
@@ -5475,7 +5474,7 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    override func updateTrackingAreas() {
+    @MainActor override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking = tracking {
             if trackingAreas.contains(tracking) {
@@ -5488,11 +5487,11 @@ class WidgetDocumentView: NSView {
         tracking = area
     }
 
-    private func point(_ event: NSEvent) -> CGPoint {
+    @MainActor private func point(_ event: NSEvent) -> CGPoint {
         return convert(event.locationInWindow, from: nil)
     }
 
-    override func mouseDown(with event: NSEvent) {
+    @MainActor override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
             menuClick(event)
             return
@@ -5501,52 +5500,57 @@ class WidgetDocumentView: NSView {
         if owner?.frozen != true {
             _ = textSelection.press(at: at, clickCount: event.clickCount, document: document)
         }
-        toOwner { $0.handleMouseDown(at, event: event) }
+        nonisolated(unsafe) let event = event
+        toOwner { unsafe $0.handleMouseDown(at, event: event) }
     }
 
-    override func mouseDragged(with event: NSEvent) {
+    @MainActor override func mouseDragged(with event: NSEvent) {
         let at = point(event)
         textSelection.drag(to: at)
-        toOwner { $0.handleMouseDragged(at, event: event) }
+        nonisolated(unsafe) let event = event
+        toOwner { unsafe $0.handleMouseDragged(at, event: event) }
     }
 
-    override func mouseUp(with event: NSEvent) {
+    @MainActor override func mouseUp(with event: NSEvent) {
         let at = point(event)
         let suppressClick = textSelection.hasSelection
         textSelection.release()
-        toOwner { $0.handleMouseUp(at, event: event, suppressClick: suppressClick) }
+        nonisolated(unsafe) let event = event
+        toOwner { unsafe $0.handleMouseUp(at, event: event, suppressClick: suppressClick) }
     }
 
-    override func mouseMoved(with event: NSEvent) {
+    @MainActor override func mouseMoved(with event: NSEvent) {
         let at = point(event)
-        toOwner { $0.handleMouseMoved(at, event: event) }
+        nonisolated(unsafe) let event = event
+        toOwner { unsafe $0.handleMouseMoved(at, event: event) }
     }
 
-    override func rightMouseDown(with event: NSEvent) {
+    @MainActor override func rightMouseDown(with event: NSEvent) {
         menuClick(event)
     }
 
-    private func menuClick(_ event: NSEvent) {
+    @MainActor private func menuClick(_ event: NSEvent) {
         let at = point(event)
         guard owner != nil, owner?.frozen != true else {
             passMenuClick(event)
             return
         }
+        nonisolated(unsafe) let event = event
         toOwner { [weak self] owner in
-            if owner.handleMenuClick(at, event: event) {
+            if unsafe owner.handleMenuClick(at, event: event) {
                 return
             }
             if Thread.isMainThread {
-                self?.passMenuClick(event)
+                MainActor.assumeIsolated { unsafe self?.passMenuClick(event) }
             } else {
-                DispatchQueue.main.async {
-                    self?.passMenuClick(event)
+                DispatchQueue.main.async { [weak self] in
+                    unsafe self?.passMenuClick(event)
                 }
             }
         }
     }
 
-    private func passMenuClick(_ event: NSEvent) {
+    @MainActor private func passMenuClick(_ event: NSEvent) {
         if event.type == .rightMouseDown {
             super.rightMouseDown(with: event)
         } else {
@@ -5554,22 +5558,22 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    override func mouseExited(with event: NSEvent) {
-        toOwner { $0.handleMouseExited(event) }
+    @MainActor override func mouseExited(with event: NSEvent) {
+        nonisolated(unsafe) let event = event
+        toOwner { unsafe $0.handleMouseExited(event) }
     }
 
-    override static var isCompatibleWithResponsiveScrolling: Bool {
+    @MainActor override static var isCompatibleWithResponsiveScrolling: Bool {
         return true
     }
 
-    override func scrollWheel(with event: NSEvent) {
+    @MainActor override func scrollWheel(with event: NSEvent) {
         let at = point(event)
         if detached {
-            windowStateLock.lock()
-            let hit = lockedWindowState.scrollRegions.contains { $0.contains(at) }
-            windowStateLock.unlock()
+            let hit = lockedWindowState.withLock { $0.scrollRegions.contains { $0.contains(at) } }
             if hit {
-                toOwner { _ = $0.handleScroll(at, event: event) }
+                nonisolated(unsafe) let event = event
+                toOwner { _ = unsafe $0.handleScroll(at, event: event) }
             } else {
                 super.scrollWheel(with: event)
             }
@@ -5580,18 +5584,19 @@ class WidgetDocumentView: NSView {
         }
     }
 
-    override func keyDown(with event: NSEvent) {
+    @MainActor override func keyDown(with event: NSEvent) {
         let key = WidgetKeyEvent(event)
         toOwner { $0.handleKey("keydown", event: key) }
     }
 
-    override func keyUp(with event: NSEvent) {
+    @MainActor override func keyUp(with event: NSEvent) {
         let key = WidgetKeyEvent(event)
         toOwner { $0.handleKey("keyup", event: key) }
     }
 }
 
-struct WidgetKeyEvent {
+/// Read on the executor; `menuEvent` goes back to the main thread for the menu.
+struct WidgetKeyEvent: @unchecked Sendable {
     let key: String
     let code: String
     let isARepeat: Bool
@@ -5652,31 +5657,30 @@ struct WidgetKeyEvent {
 }
 
 enum CSSFont {
-    private static let lock = NSLock()
-    private static var cache: [String: CTFont] = [:]
+    /// A CTFont is immutable.
+    private struct Font: @unchecked Sendable {
+        let value: CTFont
+    }
+    private static let cache = Mutex<[String: Font]>([:])
     static let cacheLimit = 64
 
     static func make(_ css: String) -> CTFont {
-        lock.lock()
-        if let font = cache[css] {
-            lock.unlock()
-            return font
+        if let font = cache.withLock({ $0[css] }) {
+            return font.value
         }
-        lock.unlock()
         let font = resolve(css)
-        lock.lock()
-        if cache.count >= cacheLimit {
-            cache.removeAll(keepingCapacity: true)
+        let made = Font(value: font)
+        cache.withLock { cache in
+            if cache.count >= cacheLimit {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[css] = made
         }
-        cache[css] = font
-        lock.unlock()
         return font
     }
 
     static var cachedCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return cache.count
+        cache.withLock { $0.count }
     }
 
     private static func resolve(_ css: String) -> CTFont {
@@ -5751,22 +5755,25 @@ public struct ScriptFramePacer {
     }
 }
 
-final class WidgetFrameClock {
+/// Started, stopped and ticked on the executor; the display link thread only reads `pacing` and `post`.
+final class WidgetFrameClock: @unchecked Sendable {
     private var link: CVDisplayLink?
     private let tick: () -> Void
-    private let post: (@escaping () -> Void) -> Void
+    private let post: (@escaping @Sendable () -> Void) -> Void
     private var running = false
-    private var scheduled = false
-    private var lastFire: CFTimeInterval = 0
-    private let lock = NSLock()
+    private struct Pacing {
+        var scheduled = false
+        var lastFire: CFTimeInterval = 0
+    }
+    private let pacing = Mutex(Pacing())
     private static let minimumInterval = ProcessInfo.processInfo.environment["TW_FPS"].flatMap { Double($0) }.map { 1 / $0 - 0.002 } ?? 0
 
-    init(post: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }, tick: @escaping () -> Void) {
+    init(post: @escaping (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }, tick: @escaping () -> Void) {
         self.tick = tick
         self.post = post
-        CVDisplayLinkCreateWithActiveCGDisplays(&link)
+        unsafe CVDisplayLinkCreateWithActiveCGDisplays(&link)
         if let link = link {
-            CVDisplayLinkSetOutputHandler(link) { [weak self] _, _, _, _, _ in
+            unsafe CVDisplayLinkSetOutputHandler(link) { [weak self] _, _, _, _, _ in
                 self?.fire()
                 return kCVReturnSuccess
             }
@@ -5780,22 +5787,23 @@ final class WidgetFrameClock {
     }
 
     private func fire() {
-        lock.lock()
-        let now = CACurrentMediaTime()
-        if scheduled || now - lastFire < WidgetFrameClock.minimumInterval {
-            lock.unlock()
+        let due = pacing.withLock { pacing in
+            let now = CACurrentMediaTime()
+            if pacing.scheduled || now - pacing.lastFire < WidgetFrameClock.minimumInterval {
+                return false
+            }
+            pacing.lastFire = now
+            pacing.scheduled = true
+            return true
+        }
+        guard due else {
             return
         }
-        lastFire = now
-        scheduled = true
-        lock.unlock()
         post { [weak self] in
             guard let self = self else {
                 return
             }
-            self.lock.lock()
-            self.scheduled = false
-            self.lock.unlock()
+            self.pacing.withLock { $0.scheduled = false }
             if self.running {
                 self.tick()
             }
@@ -5833,7 +5841,7 @@ final class WidgetFrameClock {
     }
 }
 
-final class WidgetBackingStoreDocumentView: WidgetDocumentView {
+nonisolated final class WidgetBackingStoreDocumentView: WidgetDocumentView {
     override func draw(_ dirtyRect: NSRect) {
         guard let document = document, let ctx = NSGraphicsContext.current?.cgContext else {
             return

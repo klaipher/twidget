@@ -2,7 +2,8 @@ import Foundation
 import QuartzCore
 import HTMLSandbox
 
-final class HTMLScriptEngine {
+/// Sendable: except `thread`, everything here is only touched on `thread`.
+final class HTMLScriptEngine: @unchecked Sendable {
     static let shared = HTMLScriptEngine()
 
     static let callLimit: TimeInterval = 0.050
@@ -39,15 +40,15 @@ final class HTMLScriptEngine {
     private var changed: [ObjectIdentifier: HTMLScriptWeak] = [:]
     private var notifyScheduled = false
 
-    func perform(_ block: @escaping () -> Void) {
+    func perform(_ block: @escaping @Sendable () -> Void) {
         thread.async(block)
     }
 
-    func performAndWait(_ block: @escaping () -> Void) {
+    func performAndWait(_ block: @escaping @Sendable () -> Void) {
         thread.sync(block)
     }
 
-    func perform(after delay: TimeInterval, _ block: @escaping () -> Void) {
+    func perform(after delay: TimeInterval, _ block: @escaping @Sendable () -> Void) {
         _ = thread.after(delay, block)
     }
 
@@ -202,8 +203,8 @@ final class HTMLScriptEngine {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            unsafe $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                unsafe task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
         return result == KERN_SUCCESS ? info.phys_footprint : 0

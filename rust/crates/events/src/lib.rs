@@ -15,6 +15,7 @@
 //! ends; when it froze the renderer, the input it held goes as `freeze` lets it go.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

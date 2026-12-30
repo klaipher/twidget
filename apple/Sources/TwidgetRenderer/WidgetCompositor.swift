@@ -1,5 +1,6 @@
 import AppKit
 import LiteHTML
+import Synchronization
 import WidgetSandboxProtocol
 
 enum CSSTransform {
@@ -353,7 +354,7 @@ enum Calc {
         guard let value = sum(), index == tokens.count, value.number.isFinite else {
             return nil
         }
-        return String(format: "%.6f", value.number) + value.unit
+        return unsafe String(format: "%.6f", value.number) + value.unit
     }
 }
 
@@ -386,26 +387,19 @@ final class WidgetCompositor {
     private var promoted: [Int: Promoted] = [:]
     private weak var host: CALayer?
     private(set) var promotions = 0
-    private static let promotionLock = NSLock()
-    private static var promotionTotal = 0
-    private static var spaceChanges = 0
+    private static let promotionTotal = Atomic<Int>(0)
+    private static let spaceChanges = Atomic<Int>(0)
 
     static var totalSpaceChanges: Int {
-        promotionLock.lock()
-        defer { promotionLock.unlock() }
-        return spaceChanges
+        spaceChanges.load(ordering: .relaxed)
     }
 
     static func countPromotion() {
-        promotionLock.lock()
-        promotionTotal += 1
-        promotionLock.unlock()
+        promotionTotal.wrappingAdd(1, ordering: .relaxed)
     }
 
     static var totalPromotions: Int {
-        promotionLock.lock()
-        defer { promotionLock.unlock() }
-        return promotionTotal
+        promotionTotal.load(ordering: .relaxed)
     }
     private var driven: [Int: String] = [:]
     private(set) var overlapIDs: Set<Int> = []
@@ -875,7 +869,7 @@ final class WidgetCompositor {
 
     static let log = ProcessInfo.processInfo.environment["TW_COMPOSITE_LOG"] != nil
     static let overlapPromotion = ProcessInfo.processInfo.environment["TW_NO_OVERLAP"] == nil
-    static var handoffEnabled = ProcessInfo.processInfo.environment["TW_NO_HANDOFF"] == nil
+    static let handoffEnabled = ProcessInfo.processInfo.environment["TW_NO_HANDOFF"] == nil
     static let effectsEnabled = ProcessInfo.processInfo.environment["TW_NO_EFFECTS"] == nil
     static let bakeTolerance: CGFloat = 0.05
     static let effectTolerance = 0.004
@@ -1037,9 +1031,7 @@ final class WidgetCompositor {
         ancestorCache.removeAll(keepingCapacity: true)
         if let previous = displaySpace, !CFEqual(previous, space) {
             spaceGeneration += 1
-            WidgetCompositor.promotionLock.lock()
-            WidgetCompositor.spaceChanges += 1
-            WidgetCompositor.promotionLock.unlock()
+            WidgetCompositor.spaceChanges.wrappingAdd(1, ordering: .relaxed)
         }
         displaySpace = space
         guard let host = host else {
@@ -1162,7 +1154,7 @@ final class WidgetCompositor {
         var scriptedBases: [Int: CGRect] = [:]
         scriptedCandidates = scriptedCandidates.filter { dom.node($0) != nil }
         var originGeneration: UInt64 = 0
-        if !scriptedCandidates.isEmpty, let origins = document.declarations(["transform-origin"], byAttribute: WidgetDOM.idAttribute, requiringAny: [], changedSince: scriptedOrigins.generation, generation: &originGeneration) {
+        if !scriptedCandidates.isEmpty, let origins = unsafe document.declarations(["transform-origin"], byAttribute: WidgetDOM.idAttribute, requiringAny: [], changedSince: scriptedOrigins.generation, generation: &originGeneration) {
             scriptedOrigins = (originGeneration, origins)
         }
         var related: Set<Int> = []
@@ -1231,7 +1223,7 @@ final class WidgetCompositor {
         for id in wanted.keys {
             var rect = CGRect.zero
             var radii = [CGFloat](repeating: 0, count: 8)
-            if document.clipOfElement(attribute: WidgetDOM.idAttribute, value: String(id), rect: &rect, radii: &radii) {
+            if unsafe document.clipOfElement(attribute: WidgetDOM.idAttribute, value: String(id), rect: &rect, radii: &radii) {
                 clips[id] = Clip(rect: rect, radii: radii)
             }
         }
@@ -1338,7 +1330,7 @@ final class WidgetCompositor {
                     }
                     var rect = CGRect.zero
                     var radii = [CGFloat](repeating: 0, count: 8)
-                    if document.clipOfElement(attribute: WidgetDOM.idAttribute, value: String(other), rect: &rect, radii: &radii) {
+                    if unsafe document.clipOfElement(attribute: WidgetDOM.idAttribute, value: String(other), rect: &rect, radii: &radii) {
                         clips[other] = Clip(rect: rect, radii: radii)
                     }
                     overlapAdded.insert(other)
@@ -1527,7 +1519,7 @@ final class WidgetCompositor {
             }
             var ink = CGRect.zero, border = CGRect.zero
             var radii = [CGFloat](repeating: 0, count: 8)
-            guard let image = document.copyImageOfElement(attribute: WidgetDOM.idAttribute, value: String(id), scale: WidgetCompositor.rasterScale(scale, want.maxScale), inkBounds: &ink, borderBox: &border, radii: &radii, bareShadows: owns) else {
+            guard let image = unsafe document.copyImageOfElement(attribute: WidgetDOM.idAttribute, value: String(id), scale: WidgetCompositor.rasterScale(scale, want.maxScale), inkBounds: &ink, borderBox: &border, radii: &radii, bareShadows: owns) else {
                 if let old = promoted[id] {
                     removeEffectAnimations(id)
                     old.effects?.backdropLayer?.twRemoveFromSuperlayer()

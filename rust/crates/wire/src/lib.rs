@@ -4,6 +4,7 @@
 //! decoders take hostile bytes. `docs/TWIDGET_CORE.md`, "Binary forms", lays out every byte.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod codec;
 mod values;

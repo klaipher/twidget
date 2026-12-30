@@ -1,19 +1,15 @@
 import Foundation
+import Synchronization
 import LiteHTML
 
 public enum WidgetRendererWarmup {
     private static let queue = DispatchQueue(label: "twidget.warmup", qos: .utility)
-    private static let lock = NSLock()
-    private static var warmed = false
+    private static let warmed = Atomic<Bool>(false)
 
     public static func prewarm(scale: CGFloat = 2, width: CGFloat = 360) {
-        lock.lock()
-        if warmed {
-            lock.unlock()
+        if warmed.exchange(true, ordering: .relaxed) {
             return
         }
-        warmed = true
-        lock.unlock()
         let tile = max(1, Int(ceil(WidgetDocumentView.tileHeight * scale)))
         WidgetSurfacePool.shared.prewarm(width: tile, height: tile)
         queue.async {

@@ -300,12 +300,12 @@ final class Twidget3DSessionTests: XCTestCase {
 
     func testBoundingSphereIgnoresNothingAndRejectsNonFinite() {
         let positions: [Float] = [-1, 0, 0, 1, 0, 0, 0, 2, 0]
-        let sphere = positions.withUnsafeBytes { HTML3DSession.boundingSphere($0.baseAddress!, 3) }
+        let sphere = positions.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), 3) }
         for i in 0 ..< 3 {
             let v = SIMD3<Float>(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
             XCTAssertLessThanOrEqual(simd_distance(v, SIMD3<Float>(sphere.x, sphere.y, sphere.z)), sphere.w)
         }
         let broken: [Float] = [0, 0, 0, .nan, 0, 0]
-        XCTAssertEqual(broken.withUnsafeBytes { HTML3DSession.boundingSphere($0.baseAddress!, 2) }.w, .infinity)
+        XCTAssertEqual(broken.withUnsafeBytes { HTML3DSession.boundingSphere(HTML3DArray(pointer: $0.baseAddress!, length: $0.count, kind: .float32), 2) }.w, .infinity)
     }
 }

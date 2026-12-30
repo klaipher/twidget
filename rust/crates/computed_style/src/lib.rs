@@ -9,6 +9,7 @@
 //! `length`, …) are the C++'s, by name.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use twidget_css::{format_number, parse_color, parse_transform, trim};
 use twidget_json::Json;

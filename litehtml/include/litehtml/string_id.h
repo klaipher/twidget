@@ -7,8 +7,10 @@
 namespace litehtml
 {
 
+// _id() hands out ids past the listed ones for names a document brings: the fixed underlying type makes them values of
+// the enumeration (without it they are outside its range, which is undefined behaviour).
 #define STRING_ID(...)                                                                                                 \
-    enum string_id                                                                                                     \
+    enum string_id : int                                                                                               \
     {                                                                                                                  \
         __VA_ARGS__                                                                                                    \
     };                                                                                                                 \

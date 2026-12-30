@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import Synchronization
 
 final class WidgetCanvas {
     private enum Paint {
@@ -153,7 +154,7 @@ final class WidgetCanvas {
             return
         }
         let made = WidgetCanvasSurface.useSurfaces ? WidgetCanvasSurface(width: width, height: height, space: space) : nil
-        guard let ctx = made?.context ?? CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+        guard let ctx = unsafe made?.context ?? CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
             return
         }
         storage = made
@@ -460,7 +461,7 @@ final class WidgetCanvas {
                 }
             }
             radius = min(radius, rect.width / 2, rect.height / 2)
-            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: max(0, radius), cornerHeight: max(0, radius), transform: nil))
+            unsafe ctx.addPath(CGPath(roundedRect: rect, cornerWidth: max(0, radius), cornerHeight: max(0, radius), transform: nil))
         case .fill:
             if case let .path(id)? = a.first, let path = paths[id] {
                 let saved = ctx.path
@@ -635,7 +636,7 @@ final class WidgetCanvas {
         }
         if gradient.compiled == nil {
             let stops = gradient.stops.sorted { $0.0 < $1.0 }
-            gradient.compiled = CGGradient(colorsSpace: space, colors: stops.map { $0.1 } as CFArray, locations: stops.map { min(1, max(0, $0.0)) })
+            gradient.compiled = unsafe CGGradient(colorsSpace: space, colors: stops.map { $0.1 } as CFArray, locations: stops.map { min(1, max(0, $0.0)) })
             gradient.lastColor = stops.last?.1
             gradients[id] = gradient
         }
@@ -737,7 +738,7 @@ final class WidgetCanvas {
         }
         let ctLine = line(text)
         var ascent: CGFloat = 0, descent: CGFloat = 0
-        let lineWidth = CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, nil))
+        let lineWidth = unsafe CGFloat(CTLineGetTypographicBounds(ctLine, &ascent, &descent, nil))
         var dx: CGFloat = 0
         switch state.align {
         case "center":
@@ -865,24 +866,22 @@ final class WidgetCanvas {
         guard w > 0, h > 0, let image = image else {
             return data
         }
-        data.withUnsafeMutableBytes { raw in
-            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        unsafe data.withUnsafeMutableBytes { raw in
+            guard let ctx = unsafe CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                 return
             }
             ctx.draw(image, in: CGRect(x: -x, y: y + h - height, width: width, height: height))
         }
-        data.withUnsafeMutableBytes { raw in
-            let p = raw.bindMemory(to: UInt8.self)
-            var i = 0
-            while i < p.count {
-                let a = Int(p[i + 3])
-                if a > 0 && a < 255 {
-                    p[i] = UInt8(min(255, Int(p[i]) * 255 / a))
-                    p[i + 1] = UInt8(min(255, Int(p[i + 1]) * 255 / a))
-                    p[i + 2] = UInt8(min(255, Int(p[i + 2]) * 255 / a))
-                }
-                i += 4
+        var p = data.mutableSpan
+        var i = 0
+        while i < p.count {
+            let a = Int(p[i + 3])
+            if a > 0 && a < 255 {
+                p[i] = UInt8(min(255, Int(p[i]) * 255 / a))
+                p[i + 1] = UInt8(min(255, Int(p[i + 1]) * 255 / a))
+                p[i + 2] = UInt8(min(255, Int(p[i + 2]) * 255 / a))
             }
+            i += 4
         }
         return data
     }
@@ -891,7 +890,7 @@ final class WidgetCanvas {
         guard width > 0, height > 0, width <= 8192, height <= 8192, width * height <= maxPixels, rgba.count >= width * height * 4, let provider = CGDataProvider(data: rgba as CFData) else {
             return nil
         }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        return unsafe CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }
 
@@ -899,34 +898,28 @@ enum CSSColor {
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
     static func srgb(_ r: Double, green g: Double, blue b: Double, alpha a: Double) -> CGColor {
-        return CGColor(colorSpace: space, components: [CGFloat(r), CGFloat(g), CGFloat(b), CGFloat(a)])!
+        return unsafe CGColor(colorSpace: space, components: [CGFloat(r), CGFloat(g), CGFloat(b), CGFloat(a)])!
     }
 
-    private static let lock = NSLock()
-    private static var cache: [String: CGColor?] = [:]
+    private static let cache = Mutex<[String: CGColor?]>([:])
     static let cacheLimit = 512
 
     static func parse(_ text: String) -> CGColor? {
-        lock.lock()
-        if let cached = cache[text] {
-            lock.unlock()
+        if let cached = cache.withLock({ $0[text] }) {
             return cached
         }
-        lock.unlock()
         let color = resolve(text)
-        lock.lock()
-        if cache.count >= cacheLimit {
-            cache.removeAll(keepingCapacity: true)
+        cache.withLock { cache in
+            if cache.count >= cacheLimit {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[text] = .some(color)
         }
-        cache[text] = .some(color)
-        lock.unlock()
         return color
     }
 
     static var cachedCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return cache.count
+        cache.withLock { $0.count }
     }
 
     private static func resolve(_ text: String) -> CGColor? {

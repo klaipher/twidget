@@ -190,6 +190,30 @@ final class MagicMoveTests: XCTestCase {
         XCTAssertEqual(MagicMoveFill(from: nil, to: [0, 1, 0, 1])!.from, [0, 1, 0, 0])
     }
 
+    func testTimersRunOnTheGivenExecutorAndOnlyForTheLatestPlay() {
+        let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!
+        let old = MagicMoveTests.snapshot(CGRect(x: 10, y: 20, width: 40, height: 40), scale: 1, color: red, radius: 0)
+        let new = MagicMoveTests.snapshot(CGRect(x: 30, y: 90, width: 40, height: 40), scale: 1, color: red, radius: 0)
+        let (stage, host) = stage(at: 100)
+        var timers: [(delay: TimeInterval, block: () -> Void)] = []
+        var finished = 0
+        stage.reducesMotion = { false }
+        stage.scheduleAfter = { timers.append(($0, $1)) }
+        stage.onFinish = { finished += 1 }
+        stage.play([.move(key: "a", from: old.border, to: new, previous: old)], scale: 1)
+        stage.play([.move(key: "a", from: new.border, to: old, previous: new)], scale: 1)
+        XCTAssertEqual(timers.map { $0.delay }, [MagicMoveStage.duration, MagicMoveStage.duration])
+        timers[0].block()
+        XCTAssertEqual(finished, 0)
+        timers[1].block()
+        XCTAssertEqual(finished, 1)
+        stage.cancel()
+        XCTAssertEqual(timers.last?.delay, MagicMoveMotion.matchWindow)
+        timers[1].block()
+        XCTAssertEqual(finished, 1)
+        XCTAssertNil(host.sublayers?.first)
+    }
+
     func testInterruptionKeepsThePresentedImage() {
         let scale: CGFloat = 2
         let red = CGColor(colorSpace: MagicMoveTests.space, components: [1, 0.23, 0.19, 1])!

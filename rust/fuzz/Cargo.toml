@@ -1,0 +1,31 @@
+[package]
+name = "twidget-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+twidget_document = { path = "../crates/document" }
+twidget_json = { path = "../../../widget-sandbox/packages/rust/crates/json" }
+twidget_renderer = { path = "../crates/renderer" }
+twidget_wire = { path = "../crates/wire" }
+
+[[bin]]
+name = "page"
+path = "fuzz_targets/page.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "messages"
+path = "fuzz_targets/messages.rs"
+test = false
+doc = false
+bench = false

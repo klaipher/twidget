@@ -262,6 +262,12 @@ where
         }
     }
 
+    /// How many elements are open. Most insertion modes search this stack for each start tag, so a caller that
+    /// bounds it bounds the time a page takes.
+    pub fn open_element_count(&self) -> usize {
+        self.open_elems.borrow().len()
+    }
+
     /// Call the `Tracer`'s `trace_handle` method on every `Handle` in the tree builder's
     /// internal state.  This is intended to support garbage-collected DOMs.
     pub fn trace_handles(&self, tracer: &dyn Tracer<Handle = Handle>) {

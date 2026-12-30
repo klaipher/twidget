@@ -1,6 +1,6 @@
 import WidgetSandboxProtocol
 import Foundation
-import os
+import Synchronization
 
 final class WidgetNode {
     let id: Int
@@ -939,23 +939,14 @@ final class WidgetDOM {
 
     private var epoch = 0
     private var epochTheme = ""
-    private static let revisionLock: UnsafeMutablePointer<os_unfair_lock> = {
-        let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-        lock.initialize(to: os_unfair_lock())
-        return lock
-    }()
-    private static var revisionValue: UInt64 = 0
+    private static let revisionValue = Atomic<UInt64>(0)
 
     static var revision: UInt64 {
-        os_unfair_lock_lock(revisionLock)
-        defer { os_unfair_lock_unlock(revisionLock) }
-        return revisionValue
+        revisionValue.load(ordering: .relaxed)
     }
 
     static func bumpRevision() {
-        os_unfair_lock_lock(revisionLock)
-        revisionValue &+= 1
-        os_unfair_lock_unlock(revisionLock)
+        revisionValue.wrappingAdd(1, ordering: .relaxed)
     }
 
     static func invalidatingCaches(_ dom: WidgetDOM) -> WidgetDOM {
@@ -1183,23 +1174,23 @@ final class WidgetDOM {
     static func append(_ text: String, to out: inout [UInt8]) {
         var text = text
         text.withUTF8 { bytes in
-            out.append(contentsOf: bytes)
+            unsafe out.append(contentsOf: bytes)
         }
     }
 
     static func escape(_ text: String, into out: inout [UInt8], attribute: Bool) {
         var text = text
         text.withUTF8 { bytes in
-            escape(bytes, into: &out, attribute: attribute)
+            unsafe escape(bytes, into: &out, attribute: attribute)
         }
     }
 
     private static func escape(_ bytes: UnsafeBufferPointer<UInt8>, into out: inout [UInt8], attribute: Bool) {
-        if !bytes.contains(where: { $0 == 38 || $0 == 60 || $0 == 62 || ($0 == 34 && attribute) }) {
-            out.append(contentsOf: bytes)
+        if unsafe !bytes.contains(where: { $0 == 38 || $0 == 60 || $0 == 62 || ($0 == 34 && attribute) }) {
+            unsafe out.append(contentsOf: bytes)
             return
         }
-        for byte in bytes {
+        for unsafe byte in unsafe bytes {
             switch byte {
             case 38:
                 out.append(contentsOf: [38, 97, 109, 112, 59])
@@ -1224,11 +1215,11 @@ enum CSSTheme {
         return css.withUTF8 { bytes -> Bool in
             let count = bytes.count
             guard count >= token.count else {
-                return bytes.allSatisfy { $0 < 0x80 }
+                return unsafe bytes.allSatisfy { $0 < 0x80 }
             }
             var index = 0
             while index < count {
-                let byte = bytes[index]
+                let byte = unsafe bytes[index]
                 if byte >= 0x80 {
                     return false
                 }
@@ -1236,7 +1227,7 @@ enum CSSTheme {
                     var matches = true
                     var offset = 0
                     while offset < token.count - 1 {
-                        var c = bytes[index - token.count + 1 + offset]
+                        var c = unsafe bytes[index - token.count + 1 + offset]
                         if c >= 0x41 && c <= 0x5A {
                             c |= 0x20
                         }

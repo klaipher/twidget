@@ -6,6 +6,7 @@
 //! is bytes, as the C++ `std::string`s hold it; floats and doubles are where the C++ has them.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;

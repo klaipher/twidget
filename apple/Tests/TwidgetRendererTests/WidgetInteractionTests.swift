@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import ScreenCaptureKit
 import WidgetSandbox
 @testable import TwidgetRenderer
 
@@ -75,11 +76,42 @@ final class WidgetInteractionTests: XCTestCase {
             return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
         }
 
+        /// The window as the screen shows it, nil if it cannot be captured.
+        private func capture() -> CGImage? {
+            var image: CGImage?
+            var done = false
+            let finish = { (made: CGImage?) in
+                DispatchQueue.main.async {
+                    image = made
+                    done = true
+                }
+            }
+            let number = CGWindowID(window.windowNumber)
+            let size = window.frame.size
+            SCShareableContent.getCurrentProcessShareableContent { content, _ in
+                guard let shown = content?.windows.first(where: { $0.windowID == number }) else {
+                    return finish(nil)
+                }
+                let filter = SCContentFilter(desktopIndependentWindow: shown)
+                let configuration = SCStreamConfiguration()
+                configuration.width = Int(size.width * CGFloat(filter.pointPixelScale))
+                configuration.height = Int(size.height * CGFloat(filter.pointPixelScale))
+                configuration.ignoreShadowsSingleWindow = true
+                configuration.showsCursor = false
+                SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { made, _ in finish(made) }
+            }
+            let deadline = Date().addingTimeInterval(2)
+            while !done && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            return image
+        }
+
         func presented(_ id: String) throws -> [Int]? {
             let box = try self.box(id)
             let view = renderer.view
             let inWindow = view.convert(CGPoint(x: box.minX + 7, y: box.midY), to: nil)
-            guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]), image.width > 0 else {
+            guard let image = capture(), image.width > 0 else {
                 return nil
             }
             let rep = NSBitmapImageRep(cgImage: image)

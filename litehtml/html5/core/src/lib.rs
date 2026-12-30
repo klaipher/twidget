@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+// The input is a stranger's page: nothing here may end the app on it.
+#![deny(clippy::unwrap_used, clippy::panic)]
 
 mod scan;
 mod sink;

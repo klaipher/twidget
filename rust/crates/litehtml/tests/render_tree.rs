@@ -554,3 +554,31 @@ fn a_deep_document_builds_on_a_small_stack() {
     eprintln!("a deep document: {items} items");
     assert!(items > 300);
 }
+
+/// An inline split around several blocks, deeper and deeper, hands its children on whole: every item alive is reached
+/// from the root once, and its parent is the item that lists it.
+#[test]
+fn a_split_inline_hands_its_children_on() {
+    let bodies = [
+        "<span>a<div>b</div>c<div>d</div>e</span>".to_string(),
+        "<span>a<b>b<div>c</div>d<i>e<p>f</p>g</i>h</b>i<em>j</em><div>k</div>l</span>".to_string(),
+        format!("<span>{}</span>", "a<b>b<div>c</div></b>".repeat(200)),
+    ];
+    for body in bodies {
+        let html = format!("<!DOCTYPE html><html><body>{body}</body></html>");
+        let record = cascade_record(375.0, 667.0, 2.0, &master_css(), b"", html.as_bytes(), &[Step::Dump]);
+        let mut seen = 0;
+        record_answer(&Lh::new(), Switches::default(), &record, &mut |_, _, doc| {
+            let mut pending = vec![doc.render.root.expect("a root item")];
+            while let Some(item) = pending.pop() {
+                seen += 1;
+                for &child in doc.render.children(item) {
+                    assert_eq!(doc.render.parent(child), Some(item), "{body}");
+                    pending.push(child);
+                }
+            }
+            assert_eq!(doc.render.counts().0, seen, "{body}");
+        });
+        assert!(seen > 10);
+    }
+}

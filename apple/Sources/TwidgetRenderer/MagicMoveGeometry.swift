@@ -1,7 +1,7 @@
 import CoreGraphics
 import QuartzCore
 
-public struct MagicMoveSpring: Equatable {
+public struct MagicMoveSpring: Equatable, Sendable {
     public let mass: Double
     public let stiffness: Double
     public let damping: Double
@@ -74,7 +74,7 @@ public struct MagicMoveSpring: Equatable {
     static let minimumDistance = 0.25
 }
 
-public struct MagicMoveMotion: Equatable {
+public struct MagicMoveMotion: Equatable, Sendable {
     public let from: CGRect
     public let to: CGRect
     public let velocity: [Double]
@@ -137,7 +137,7 @@ public struct MagicMoveMotion: Equatable {
     }
 }
 
-public struct MagicMoveCorners: Equatable {
+public struct MagicMoveCorners: Equatable, Sendable {
     public let topLeft: CGFloat
     public let topRight: CGFloat
     public let bottomRight: CGFloat
@@ -173,7 +173,7 @@ public struct MagicMoveCorners: Equatable {
     }
 }
 
-public struct MagicMoveInsets: Equatable {
+public struct MagicMoveInsets: Equatable, Sendable {
     public var top: CGFloat
     public var left: CGFloat
     public var bottom: CGFloat
@@ -298,7 +298,7 @@ public enum MagicMoveGeometry {
     }
 }
 
-public struct MagicMoveFade: Equatable {
+public struct MagicMoveFade: Equatable, Sendable {
     public let from: Float
     public let to: Float
     public let delay: CFTimeInterval
@@ -375,7 +375,7 @@ public struct MagicMoveFade: Equatable {
     }
 }
 
-public struct MagicMoveFill: Equatable {
+public struct MagicMoveFill: Equatable, Sendable {
     public let from: [CGFloat]
     public let to: [CGFloat]
     public let fade: MagicMoveFade
@@ -399,7 +399,7 @@ public struct MagicMoveFill: Equatable {
     }
 
     public func color(at elapsed: CFTimeInterval) -> CGColor? {
-        return CGColor(colorSpace: MagicMoveFill.space, components: components(at: elapsed))
+        return unsafe CGColor(colorSpace: MagicMoveFill.space, components: components(at: elapsed))
     }
 
     public static func samplePoints(border: CGRect, corners: MagicMoveCorners) -> [CGPoint] {
@@ -430,7 +430,7 @@ public struct MagicMoveFill: Equatable {
                 return nil
             }
             let ok: Bool = pixels.withUnsafeMutableBytes { buffer in
-                guard let ctx = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                guard let ctx = unsafe CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
                     return false
                 }
                 ctx.setBlendMode(.copy)

@@ -1,4 +1,4 @@
-// swift-tools-version:5.5
+// swift-tools-version:6.2
 
 import Foundation
 import PackageDescription
@@ -11,7 +11,7 @@ let hardenedCxxSettings: [CXXSetting] = [.define("_LIBCPP_HARDENING_MODE", to: "
 let widgetSandboxSource = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX"] ?? "../widget-sandbox"
 let widgetSandboxBranch = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX_BRANCH"] ?? "main"
 let widgetSandbox: Package.Dependency = widgetSandboxSource.contains("://") || widgetSandboxSource.hasPrefix("git@")
-    ? .package(name: "WidgetSandbox", url: widgetSandboxSource, .branch(widgetSandboxBranch))
+    ? .package(name: "WidgetSandbox", url: widgetSandboxSource, branch: widgetSandboxBranch)
     : .package(name: "WidgetSandbox", path: widgetSandboxSource)
 let widgetProtocol: Target.Dependency = .product(name: "WidgetSandboxProtocol", package: "WidgetSandbox")
 let usesHTML5Parser = ProcessInfo.processInfo.environment["TWIDGET_HTML_PARSER"] != "gumbo"
@@ -165,6 +165,18 @@ for target in package.targets where target.name == "TwidgetLitehtml" || target.n
     target.cSettings = (target.cSettings ?? []) + hardenedCSettings
     target.cxxSettings = (target.cxxSettings ?? []) + hardenedCxxSettings
 }
+
+// The Swift targets build as Swift 6 with strict memory safety as an error; the tests stay on Swift 5.
+for target in package.targets where target.type == .regular && ["HTMLSandbox", "HTMLScript", "TwidgetIcons", "Twidget3D", "HTML3D", "Twidget3DSandbox", "TwidgetRenderer"].contains(target.name) {
+    target.swiftSettings = (target.swiftSettings ?? []) + [
+        .swiftLanguageMode(.v6),
+        .strictMemorySafety(),
+        .treatWarning("StrictMemorySafety", as: .error),
+        // Main actor closures are handed to Swift 5 and C APIs that call on other queues; dynamic checks would trap.
+        .unsafeFlags(["-Xfrontend", "-disable-dynamic-actor-isolation"]),
+    ]
+}
+package.swiftLanguageModes = [.v5]
 
 if optimizesDebug {
     for target in package.targets where target.type == .regular {

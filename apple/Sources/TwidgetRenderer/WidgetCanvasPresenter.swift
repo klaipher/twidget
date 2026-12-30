@@ -17,8 +17,14 @@ final class WidgetCanvasPresenter {
     private weak var canvas: WidgetCanvas?
     private(set) var presented = 0
     private(set) var skipped = 0
-    var schedule: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
-    var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    var schedule: (@escaping () -> Void) -> Void = { block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.async { unsafe block() }
+    }
+    var scheduleAfter: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        nonisolated(unsafe) let block = block
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unsafe block() }
+    }
 
     init(canvas: WidgetCanvas) {
         self.canvas = canvas
@@ -102,13 +108,13 @@ final class WidgetCanvasPresenter {
         storage.lock()
         let rows = min(storage.height, IOSurfaceGetHeight(target))
         let bytes = min(storage.bytesPerRow, IOSurfaceGetBytesPerRow(target))
-        let source = IOSurfaceGetBaseAddress(storage.surface), destination = IOSurfaceGetBaseAddress(target)
+        let source = unsafe IOSurfaceGetBaseAddress(storage.surface), destination = unsafe IOSurfaceGetBaseAddress(target)
         let sourceRow = storage.bytesPerRow, destinationRow = IOSurfaceGetBytesPerRow(target)
         if sourceRow == destinationRow {
-            memcpy(destination, source, sourceRow * rows)
+            unsafe memcpy(destination, source, sourceRow * rows)
         } else {
             for y in 0..<rows {
-                memcpy(destination + y * destinationRow, source + y * sourceRow, bytes)
+                unsafe memcpy(destination + y * destinationRow, source + y * sourceRow, bytes)
             }
         }
         storage.unlock()

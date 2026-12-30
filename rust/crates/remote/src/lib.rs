@@ -4,6 +4,7 @@
 //! lays them out. Decoders take hostile bytes; encoders refuse what the decoder would.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 use twidget_wire as wire;
 use twidget_wire::{CanvasOp, DisplayList, FontMetrics};

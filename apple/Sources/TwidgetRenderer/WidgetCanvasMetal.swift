@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import IOSurface
 import Metal
+import Synchronization
 
 final class WidgetCanvasMetal: WidgetCanvasBackend {
     static let enabled = ProcessInfo.processInfo.environment["TW_CANVAS_GPU"] != "0"
@@ -23,12 +24,15 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         case erase = 2
     }
 
-    private final class Shared {
+    /// Sendable: the Metal objects are thread-safe, the rest is behind `state`.
+    private final class Shared: @unchecked Sendable {
         let device: MTLDevice
         let queue: MTLCommandQueue
-        private let lock = NSLock()
-        private var pipelines: [MTLRenderPipelineState]?
-        private var compiling = false
+        private struct State {
+            var pipelines: [MTLRenderPipelineState]?
+            var compiling = false
+        }
+        private let state = Mutex(State())
 
         init?() {
             guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
@@ -41,17 +45,17 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         private let compiled = DispatchGroup()
 
         var ready: [MTLRenderPipelineState]? {
-            lock.lock()
-            defer { lock.unlock() }
-            if pipelines == nil && !compiling {
-                compiling = true
-                compiled.enter()
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    self?.compile()
-                    self?.compiled.leave()
+            state.withLock { state in
+                if state.pipelines == nil && !state.compiling {
+                    state.compiling = true
+                    compiled.enter()
+                    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                        self?.compile()
+                        self?.compiled.leave()
+                    }
                 }
+                return state.pipelines
             }
-            return pipelines
         }
 
         func wait() {
@@ -95,9 +99,8 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
                     made.append(state)
                 }
             }
-            lock.lock()
-            pipelines = made.count == 6 ? made : []
-            lock.unlock()
+            let pipelines = made.count == 6 ? made : []
+            state.withLock { $0.pipelines = pipelines }
         }
     }
 
@@ -128,12 +131,16 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
     private var bufferIndex = 0
     private var last: MTLCommandBuffer?
     private let inFlight = DispatchSemaphore(value: WidgetCanvasMetal.maxInFlight)
-    private(set) var gpuMilliseconds = 0.0
-    private(set) var gpuFrames = 0
+    /// Written by the completion handlers of the command buffers.
+    private final class GPUTotals: Sendable {
+        let value = Mutex((milliseconds: 0.0, frames: 0))
+    }
+    private let gpuTotals = GPUTotals()
+    var gpuMilliseconds: Double { gpuTotals.value.withLock { $0.milliseconds } }
+    var gpuFrames: Int { gpuTotals.value.withLock { $0.frames } }
     private(set) var acceleratedBatches = 0
     private(set) var committedBuffers = 0
     private(set) var fallbackBatches = 0
-    private var gpuLock = NSLock()
 
     init?() {
         guard let shared = WidgetCanvasMetal.shared else {
@@ -449,7 +456,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
             return
         }
         instances.withUnsafeBytes { raw in
-            buffer.contents().copyMemory(from: raw.baseAddress!, byteCount: bytes)
+            unsafe buffer.contents().copyMemory(from: raw.baseAddress!, byteCount: bytes)
         }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
@@ -460,7 +467,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         }
         var viewport = SIMD2<Float>(Float(texture.width), Float(texture.height))
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-        encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        unsafe encoder.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
         for run in runs {
             encoder.setRenderPipelineState(pipelines[run.pipeline])
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: run.count, baseInstance: run.start)
@@ -480,12 +487,13 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
             return nil
         }
         let semaphore = inFlight
-        commands.addCompletedHandler { [weak self] done in
-            if #available(macOS 10.15, *), done.gpuEndTime > done.gpuStartTime, let self = self {
-                self.gpuLock.lock()
-                self.gpuMilliseconds += (done.gpuEndTime - done.gpuStartTime) * 1000
-                self.gpuFrames += 1
-                self.gpuLock.unlock()
+        commands.addCompletedHandler { [gpuTotals] done in
+            if #available(macOS 10.15, *), done.gpuEndTime > done.gpuStartTime {
+                let milliseconds = (done.gpuEndTime - done.gpuStartTime) * 1000
+                gpuTotals.value.withLock { totals in
+                    totals.milliseconds += milliseconds
+                    totals.frames += 1
+                }
             }
             semaphore.signal()
         }
@@ -493,9 +501,7 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
     }
 
     var gpuStats: (milliseconds: Double, frames: Int) {
-        gpuLock.lock()
-        defer { gpuLock.unlock() }
-        return (gpuMilliseconds, gpuFrames)
+        return gpuTotals.value.withLock { $0 }
     }
 
     private func flushChunk(_ canvas: WidgetCanvas) {
@@ -547,8 +553,9 @@ final class WidgetCanvasMetal: WidgetCanvasBackend {
         }
         blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: source.width, height: source.height, depth: 1), to: output, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
         blit.endEncoding()
+        nonisolated(unsafe) let completion = completion
         commands.addCompletedHandler { _ in
-            DispatchQueue.main.async(execute: completion)
+            DispatchQueue.main.async { unsafe completion() }
         }
         commands.commit()
         last = commands

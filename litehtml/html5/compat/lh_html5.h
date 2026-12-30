@@ -52,6 +52,8 @@ typedef struct
     uint8_t         positions;
 } LhParse;
 
+// Any bytes are accepted (bad UTF-8 is replaced); a null `input` is empty. The result is the caller's until
+// lh_html5_free, borrows nothing from `input`, and may be read and freed on any thread. Null to free does nothing.
 LhParse* lh_html5_parse(const uint8_t* input, size_t len, bool fragment);
 void     lh_html5_free(LhParse* result);
 uint32_t lh_html5_tag_count(void);

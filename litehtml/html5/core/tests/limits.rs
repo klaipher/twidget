@@ -79,3 +79,37 @@ fn positions_point_into_input() {
         .collect();
     assert_eq!(quoted, vec!["\"a\"", "'b'"]);
 }
+
+#[test]
+fn nesting_past_the_depth_limit_takes_linear_time_and_keeps_the_shallow_tree() {
+    let limits = Limits { max_depth: 8, ..Default::default() };
+    let shallow = parse("<div>".repeat(20).as_bytes(), false, limits);
+    let started = Instant::now();
+    let deep = parse("<div>".repeat(60_000).as_bytes(), false, limits);
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    assert!(deep.truncated);
+    assert_eq!(deep.nodes.len(), shallow.nodes.len());
+    // Too deep for an element, but a text-only element's content must stay text, not become markup.
+    let page = "<div>".repeat(20) + "<style></div></div></div></div></div></div><p>leak</style>";
+    let flat = parse(page.as_bytes(), false, limits);
+    assert!(!flat.nodes.iter().any(|n| flat.str(n.name) == "p"));
+}
+
+#[test]
+fn content_moved_out_of_a_table_takes_linear_time() {
+    let page = |n: usize| "<table>".to_string() + &"<i>y</i>".repeat(n);
+    let time = |n: usize| {
+        let html = page(n);
+        (0..3)
+            .map(|_| {
+                let started = Instant::now();
+                assert_eq!(parse(html.as_bytes(), false, Limits::default()).nodes.len(), 2 * n + 5);
+                started.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    // Eight times the elements: about eight times the time.
+    let (small, large) = (time(10_000), time(80_000));
+    assert!(large < small * 30 + Duration::from_millis(50), "{small:?} {large:?}");
+}

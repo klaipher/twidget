@@ -5,12 +5,13 @@
 
 import Foundation
 
-public enum CpuDecision: Equatable {
+public enum CpuDecision: Equatable, Sendable {
     case run(sliceMs: Double)
     case defer_(retryAt: Double)
 }
 
-public struct CpuBudget {
+public struct CpuBudget: Sendable {
+    /// The sizes of `starts` and `ms`.
     public static let buckets = 10
     /// Minimum slice any task gets, so user input is handled even with the quota spent.
     public static let floorMs = 50.0
@@ -22,8 +23,8 @@ public struct CpuBudget {
     private let windowMs: Double
     private let cpuKillAfterMs: Double
     private let bucketMs: Double
-    private var starts = [Double](repeating: -.infinity, count: CpuBudget.buckets)
-    private var ms = [Double](repeating: 0, count: CpuBudget.buckets)
+    private var starts = InlineArray<10, Double>(repeating: -.infinity)
+    private var ms = InlineArray<10, Double>(repeating: 0)
     private var throttledSince = -1.0
     private var lastThrottleAt = -1.0
 

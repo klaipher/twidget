@@ -185,7 +185,7 @@ final class WidgetShimmers {
     var dropped = false
 
     var report: String {
-        return "shimmercheck: \(checks) checks, \(mismatches) differ, worst \(worst), restore failures \(restoreFailures), apply \(applyCalls) calls \(String(format: "%.4f", applyCalls > 0 ? applyMilliseconds / Double(applyCalls) : 0)) ms each, \(updates) moves"
+        return unsafe "shimmercheck: \(checks) checks, \(mismatches) differ, worst \(worst), restore failures \(restoreFailures), apply \(applyCalls) calls \(String(format: "%.4f", applyCalls > 0 ? applyMilliseconds / Double(applyCalls) : 0)) ms each, \(updates) moves"
     }
 
     private(set) var restoreFailures = 0
@@ -203,8 +203,8 @@ final class WidgetShimmers {
             guard let expected = expectedImage,
                   let base = document.copyTileImage(maxWidth: width, rect: item.clip, scale: scale),
                   expected.width == base.width, expected.height == base.height,
-                  let a = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: base.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                  let b = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: base.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
+                  let a = unsafe CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: base.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                  let b = unsafe CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: base.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else {
                 continue
             }
             let full = CGRect(x: 0, y: 0, width: base.width, height: base.height)
@@ -215,7 +215,7 @@ final class WidgetShimmers {
             b.scaleBy(x: scale, y: -scale)
             item.container.render(in: b)
             b.restoreGState()
-            guard let pa = a.data?.bindMemory(to: UInt8.self, capacity: base.width * base.height * 4), let pb = b.data?.bindMemory(to: UInt8.self, capacity: base.width * base.height * 4) else {
+            guard let pa = unsafe a.data?.bindMemory(to: UInt8.self, capacity: base.width * base.height * 4), let pb = unsafe b.data?.bindMemory(to: UInt8.self, capacity: base.width * base.height * 4) else {
                 continue
             }
             var local = 0, off = 0
@@ -230,7 +230,7 @@ final class WidgetShimmers {
                     }
                     let i = (y * w + x) * 4
                     for c in 0..<4 {
-                        let d = abs(Int(pa[i + c]) - Int(pb[i + c]))
+                        let d = unsafe abs(Int(pa[i + c]) - Int(pb[i + c]))
                         local = max(local, d)
                         if d > WidgetShimmers.tolerance {
                             off += 1
