@@ -2074,8 +2074,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                 patchBoundsMismatches += 1
                 print("PATCHBOUNDS reusedLayout=\(next.reusedLayout) element bounds differ from a fresh layout")
                 if let dir = ProcessInfo.processInfo.environment["TW_PATCHCHECK_DUMP"], patchBoundsMismatches <= 3 {
-                    try? next.layoutSignature.write(toFile: dir + "/bounds-patched\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8)
-                    try? fresh.layoutSignature.write(toFile: dir + "/bounds-fresh\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8)
+                    attempt("write a file") { try next.layoutSignature.write(toFile: dir + "/bounds-patched\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8) }
+                    attempt("write a file") { try fresh.layoutSignature.write(toFile: dir + "/bounds-fresh\(patchBoundsMismatches).txt", atomically: true, encoding: .utf8) }
                 }
             }
             if abs(next.size.height - fresh.size.height) > 0.01 || !LiteHTMLWidgetRenderer.sameImage(a, b) || boundsDiffer {
@@ -2084,12 +2084,12 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
                     print("PATCHDBG reusedLayout=\(next.reusedLayout) sizes=\(next.size) \(fresh.size)")
                     for (name, image) in [("patched", a), ("fresh", b)] {
                         if let image = image {
-                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name)\(patchMismatches).png"))
+                            attempt("write a file") { try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name)\(patchMismatches).png")) }
                         }
                     }
-                    try? html.write(toFile: dir + "/mismatch\(patchMismatches).html", atomically: true, encoding: .utf8)
+                    attempt("write a file") { try html.write(toFile: dir + "/mismatch\(patchMismatches).html", atomically: true, encoding: .utf8) }
                     if let previousHTML = lastSerialized {
-                        try? previousHTML.write(toFile: dir + "/before\(patchMismatches).html", atomically: true, encoding: .utf8)
+                        attempt("write a file") { try previousHTML.write(toFile: dir + "/before\(patchMismatches).html", atomically: true, encoding: .utf8) }
                     }
                 }
             }
@@ -2410,8 +2410,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         compositeChecks += 1
         let share = Double(bad) / Double(w * h) * 100
         if share > compositeWorst, let dir = ProcessInfo.processInfo.environment["TW_COMPOSITECHECK_DUMP"] {
-            try? NSBitmapImageRep(cgImage: expected).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/expected.png"))
-            try? NSBitmapImageRep(cgImage: actual).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/actual.png"))
+            attempt("write a file") { try NSBitmapImageRep(cgImage: expected).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/expected.png")) }
+            attempt("write a file") { try NSBitmapImageRep(cgImage: actual).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/actual.png")) }
         }
         compositeWorst = max(compositeWorst, share)
     }
@@ -4256,14 +4256,14 @@ nonisolated class WidgetDocumentView: NSView {
         if worst > 2 {
             if worst > 40, bigMismatches <= 4, let dir = ProcessInfo.processInfo.environment["TW_VERIFY_PREPARE_DUMP"] {
                 let rep = NSBitmapImageRep(cgImage: fresh)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/fresh\(bigMismatches).png"))
+                attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/fresh\(bigMismatches).png")) }
                 if let mine = context.makeImage() {
                     _ = mine
                 }
                 let surfaceImage = CIImage(ioSurface: surface)
                 let ci = CIContext()
                 if let cg = ci.createCGImage(surfaceImage, from: surfaceImage.extent) {
-                    try? NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/surface\(bigMismatches).png"))
+                    attempt("write a file") { try NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/surface\(bigMismatches).png")) }
                 }
                 print("PREPARE MISMATCH \(bigMismatches) rect=\(rect) worst=\(worst) label=\(label)")
             }

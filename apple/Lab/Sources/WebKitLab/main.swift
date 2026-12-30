@@ -195,8 +195,8 @@ final class Runner: NSObject, WKNavigationDelegate {
             let app = list.map { $0.appMs }.reduce(0, +), web = list.map { $0.webContentMs }.reduce(0, +), gpu = list.map { $0.gpuMs }.reduce(0, +)
             print(String(format: "TOTAL %@: %d frames, app %.2f + WebContent %.2f + GPU %.2f = %.2f ms CPU per frame", mode, frames, app / Double(frames), web / Double(frames), gpu / Double(frames), (app + web + gpu) / Double(frames)))
         }
-        try? FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(results).write(to: resultsDir.appendingPathComponent("webkit.json"))
+        attempt("create a folder") { try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true) }
+        attempt("write a file") { try JSONEncoder().encode(results).write(to: resultsDir.appendingPathComponent("webkit.json")) }
         exit(0)
     }
 }

@@ -139,7 +139,7 @@ final class Recorder: HTMLScriptHost {
 }
 
 func record(seconds: Double, filter: String?) {
-    try? FileManager.default.createDirectory(at: tracesDir, withIntermediateDirectories: true)
+    attempt("create a folder") { try FileManager.default.createDirectory(at: tracesDir, withIntermediateDirectories: true) }
     let messages = loadMessages()
     var statics: [Message] = []
     for message in messages {
@@ -158,11 +158,11 @@ func record(seconds: Double, filter: String?) {
         script.host = nil
         let trace = Trace(name: message.name, frames: recorder.frames)
         let safe = message.name.replacingOccurrences(of: "#", with: "_")
-        try? JSONEncoder().encode(trace).write(to: tracesDir.appendingPathComponent("\(safe).json"))
+        attempt("write a file") { try JSONEncoder().encode(trace).write(to: tracesDir.appendingPathComponent("\(safe).json")) }
         print(String(format: "%-26@ %4d frames  %6.1f KB/frame%@", message.name as NSString, recorder.frames.count, Double(recorder.frames.map { $0.utf8.count }.reduce(0, +)) / Double(max(1, recorder.frames.count)) / 1024, script.errorText.map { "  ERROR \($0)" } ?? ""))
     }
     if filter == nil {
-        try? JSONEncoder().encode(statics).write(to: tracesDir.appendingPathComponent("static.json"))
+        attempt("write a file") { try JSONEncoder().encode(statics).write(to: tracesDir.appendingPathComponent("static.json")) }
         print("\(statics.count) static messages")
     }
 }
@@ -406,7 +406,7 @@ final class Bitmap {
     func save(_ url: URL) {
         guard let image = context.makeImage() else { return }
         let rep = NSBitmapImageRep(cgImage: image)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: url) }
     }
 }
 
@@ -468,8 +468,8 @@ struct TraceResult: Codable {
 
 func bench(label: String, filter: String?, verify: Bool, maxFrames: Int, savePNG: Bool) {
     LHImages.registerDemoImages()
-    try? FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true)
-    try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    attempt("create a folder") { try FileManager.default.createDirectory(at: resultsDir, withIntermediateDirectories: true) }
+    attempt("create a folder") { try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true) }
     var results: [TraceResult] = []
     var totalCPU = 0.0, totalFrames = 0, totalMismatch = 0
     var stageTotals = FrameCost()
@@ -1046,10 +1046,10 @@ case "gpu":
                             if args.contains("--png") {
                                 let safe = trace.name.replacingOccurrences(of: "#", with: "_")
                                 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
-                                try? rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-want.png"))
+                                attempt("write a file") { try rep.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-want.png")) }
                                 t.surface.lock(options: .readOnly, seed: nil)
                                 let gctx = CGContext(data: t.surface.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: t.surface.bytesPerRow, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-                                try? NSBitmapImageRep(cgImage: gctx.makeImage()!).representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-got.png"))
+                                attempt("write a file") { try NSBitmapImageRep(cgImage: gctx.makeImage()!).representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent("gpu-\(safe)-got.png")) }
                                 t.surface.unlock(options: .readOnly, seed: nil)
                             }
                         }
