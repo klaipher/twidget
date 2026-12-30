@@ -12,7 +12,7 @@
 //! the helper's Rust threads does.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block))]
+#![deny(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)]
 
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -389,11 +389,11 @@ mod tests {
     #[test]
     fn sizes_no_buffer_has_are_empty() {
         let byte = 1u8;
-        // SAFETY: NULL, and a real byte read with a size past isize, which `borrowed` refuses before reading.
-        unsafe {
-            assert!(borrowed(std::ptr::null(), 4).is_empty());
-            assert!(borrowed(&byte, usize::MAX).is_empty());
-            assert_eq!(borrowed(&byte, 1), &[1]);
-        }
+        // SAFETY: NULL is accepted and never read.
+        assert!(unsafe { borrowed(std::ptr::null(), 4) }.is_empty());
+        // SAFETY: a size past isize is refused before anything is read.
+        assert!(unsafe { borrowed(&byte, usize::MAX) }.is_empty());
+        // SAFETY: one real byte.
+        assert_eq!(unsafe { borrowed(&byte, 1) }, &[1]);
     }
 }

@@ -3,6 +3,8 @@
 //! guard's promise that no callback runs after it returned, and a panic aborting the process rather than unwinding
 //! into the caller. The comparison with the C++ serving and its negative cases from C++ are `oracle.rs`.
 
+#![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)]
+
 use std::ffi::c_void;
 use std::process::Command;
 use std::sync::Mutex;
@@ -213,24 +215,34 @@ fn streams_that_end_or_fail_end_the_serving() {
 fn null_arguments_and_tables_serve_nothing() {
     let g = Glue { input: Mutex::new(opening(BUILD)), ..Glue::default() };
     let (stream, platform, lockdown) = tables(&g);
-    // SAFETY: a NULL reason_size and NULL tables are within the header's contract: nothing is served.
-    unsafe {
-        assert!(tw_helper_serve(&stream, &platform, BUILD.as_ptr(), BUILD.len(), &lockdown, false, std::ptr::null_mut()).is_null());
-        let mut size = 5usize;
-        let reason = tw_helper_serve(std::ptr::null(), &platform, std::ptr::null(), 0, std::ptr::null(), false, &mut size);
-        assert_eq!(std::slice::from_raw_parts(reason, size), b"tw_helper_serve: no stream");
-        tw_helper_free(reason, size);
-        let blind = TwHelperPlatform { time_zone_offset: None, ..platform };
-        let reason = tw_helper_serve(&stream, &blind, std::ptr::null(), 0, std::ptr::null(), false, &mut size);
-        assert_eq!(std::slice::from_raw_parts(reason, size), b"tw_helper_serve: the platform has no time_zone_offset");
-        tw_helper_free(reason, size);
-        let mute = TwHelperStream { write: None, ..stream };
-        let reason = tw_helper_serve(&mute, &platform, std::ptr::null(), 0, std::ptr::null(), false, &mut size);
-        assert_eq!(std::slice::from_raw_parts(reason, size), b"tw_helper_serve: the stream has no write");
-        tw_helper_free(reason, size);
-        tw_helper_free(std::ptr::null_mut(), 0);
-        tw_helper_free(std::ptr::null_mut(), 9);
-    }
+    // SAFETY: tables and buffers that live through the call, or NULL, which the header allows.
+    let refused = unsafe { tw_helper_serve(&stream, &platform, BUILD.as_ptr(), BUILD.len(), &lockdown, false, std::ptr::null_mut()) };
+    assert!(refused.is_null());
+    let mut size = 5usize;
+    // SAFETY: tables and buffers that live through the call, or NULL, which the header allows.
+    let reason = unsafe { tw_helper_serve(std::ptr::null(), &platform, std::ptr::null(), 0, std::ptr::null(), false, &mut size) };
+    // SAFETY: not freed yet, and `size` is the length the call wrote.
+    assert_eq!(unsafe { std::slice::from_raw_parts(reason, size) }, b"tw_helper_serve: no stream");
+    // SAFETY: a reason of tw_helper_serve with its own length, freed once.
+    unsafe { tw_helper_free(reason, size) };
+    let blind = TwHelperPlatform { time_zone_offset: None, ..platform };
+    // SAFETY: tables and buffers that live through the call, or NULL, which the header allows.
+    let reason = unsafe { tw_helper_serve(&stream, &blind, std::ptr::null(), 0, std::ptr::null(), false, &mut size) };
+    // SAFETY: not freed yet, and `size` is the length the call wrote.
+    assert_eq!(unsafe { std::slice::from_raw_parts(reason, size) }, b"tw_helper_serve: the platform has no time_zone_offset");
+    // SAFETY: a reason of tw_helper_serve with its own length, freed once.
+    unsafe { tw_helper_free(reason, size) };
+    let mute = TwHelperStream { write: None, ..stream };
+    // SAFETY: tables and buffers that live through the call, or NULL, which the header allows.
+    let reason = unsafe { tw_helper_serve(&mute, &platform, std::ptr::null(), 0, std::ptr::null(), false, &mut size) };
+    // SAFETY: not freed yet, and `size` is the length the call wrote.
+    assert_eq!(unsafe { std::slice::from_raw_parts(reason, size) }, b"tw_helper_serve: the stream has no write");
+    // SAFETY: a reason of tw_helper_serve with its own length, freed once.
+    unsafe { tw_helper_free(reason, size) };
+    // SAFETY: NULL does nothing.
+    unsafe { tw_helper_free(std::ptr::null_mut(), 0) };
+    // SAFETY: NULL does nothing, whatever the size.
+    unsafe { tw_helper_free(std::ptr::null_mut(), 9) };
     assert_eq!(g.calls.load(Ordering::SeqCst), 0, "no callback of a refused call");
 }
 
