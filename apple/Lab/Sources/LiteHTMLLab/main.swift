@@ -4,6 +4,7 @@ import QuartzCore
 import LiteHTML
 import HTMLScript
 import HTML3D
+import ScreenCaptureKit
 
 let labRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let repoRoot = labRoot.deletingLastPathComponent()
@@ -40,6 +41,29 @@ func threadCPU() -> UInt64 {
 
 func wallNanos() -> UInt64 {
     return DispatchTime.now().uptimeNanoseconds
+}
+
+/// A picture of one of this process's own windows. Asking only for the own windows needs no screen recording permission.
+@MainActor func captureOwnWindow(_ window: NSWindow) -> CGImage? {
+    let number = CGWindowID(window.windowNumber)
+    let scale = window.backingScaleFactor
+    var image: CGImage?
+    var finished = false
+    Task { @MainActor in
+        defer { finished = true }
+        guard let content = try? await SCShareableContent.currentProcess, let own = content.windows.first(where: { $0.windowID == number }) else { return }
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(own.frame.width * scale)
+        configuration.height = Int(own.frame.height * scale)
+        configuration.ignoreShadowsSingleWindow = true
+        configuration.showsCursor = false
+        image = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: own), configuration: configuration)
+    }
+    let deadline = Date().addingTimeInterval(10)
+    while !finished, Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    return image
 }
 
 func loadMessages() -> [Message] {
@@ -864,7 +888,7 @@ case "threetest":
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     let stats = scene.stats
     print(String(format: "three (%@): error=%@ frames=%d submitted=%d draws=%d triangles=%d js=%.2f ms/frame gpu=%.2f ms/frame", HTMLScript.runtime is JSCScriptRuntime ? "jsc" : "quickjs", script.errorText ?? "none", stats.frames, stats.submitted, stats.draws, stats.triangles, script.totalMilliseconds / Double(max(1, script.frameCount)), stats.gpuSeconds * 1000 / Double(max(1, stats.frames))))
-    if let out = option("--png"), let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) {
+    if let out = option("--png"), let image = MainActor.assumeIsolated({ captureOwnWindow(window) }) {
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
     }
     exit(script.errorText == nil && stats.submitted > 0 ? 0 : 1)
