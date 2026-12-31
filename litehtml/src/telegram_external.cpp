@@ -427,7 +427,7 @@ namespace litehtml
                         release_pieces(inner);
                 }
                 // el_anchor::apply_stylesheet adds :link once per sheet while it has an href.
-                if(typeid(*el) == typeid(el_anchor))
+                if(dynamic_type(el) == typeid(el_anchor))
                 {
                     while(tag->set_pseudo_class(_link_, false))
                     {
@@ -1049,7 +1049,7 @@ namespace litehtml
             {
                 element::ptr el = pending.back();
                 pending.pop_back();
-                if(typeid(*el) == typeid(el_text) || typeid(*el) == typeid(el_space))
+                if(dynamic_type(el) == typeid(el_text) || dynamic_type(el) == typeid(el_space))
                     n++;
                 // Telegram (VENDOR.md edit 81): a <style>'s piece, which element::children() does not hold.
                 if(const auto* sheet = dynamic_cast<const el_style*>(el.get()))
@@ -1550,9 +1550,9 @@ namespace litehtml
         }
         record_boxes(el); // Telegram (VENDOR.md edit 74): before apply_retag, which can make elements
         m_layout_before_valid = false;
-        if(typeid(*el) == typeid(el_input))
+        if(dynamic_type(el) == typeid(el_input))
             drop_input_parts(el);
-        else if(typeid(*el) == typeid(el_anchor))
+        else if(dynamic_type(el) == typeid(el_anchor))
         {
             // el_anchor::apply_stylesheet adds :link once per sheet while it has an href.
             while(tag->set_pseudo_class(_link_, false))
@@ -1603,7 +1603,7 @@ namespace litehtml
             const element::ptr parent = el.parent();
             if(!parent)
                 return false;
-            const std::type_info& type = typeid(*parent);
+            const std::type_info& type = dynamic_type(parent);
             if(type != typeid(el_input) && type != typeid(el_select) && type != typeid(el_textarea))
                 return false;
             const char* tag = el.get_tagName();
@@ -1627,9 +1627,10 @@ namespace litehtml
             std::vector<std::pair<element::ptr, int>> pending{{root, 0}};
             while(!pending.empty())
             {
-                auto [el, level] = pending.back();
+                const element::ptr el    = pending.back().first;
+                const int          level = pending.back().second;
                 pending.pop_back();
-                if(typeid(*el) == typeid(el_text) || typeid(*el) == typeid(el_space) || generated_content(*el))
+                if(dynamic_type(el) == typeid(el_text) || dynamic_type(el) == typeid(el_space) || generated_content(*el))
                     continue;
                 shape.elements++;
                 shape.levels = std::max(shape.levels, level);
@@ -1683,7 +1684,7 @@ namespace litehtml
                 return refuse("an invalid subtree");
             // What the parent's own appendChild refuses (el_table takes its row groups and caption only), which a build
             // leaves out.
-            if(typeid(*parent) == typeid(el_table) && subtree->tag() != _tbody_ && subtree->tag() != _thead_ &&
+            if(dynamic_type(parent) == typeid(el_table) && subtree->tag() != _tbody_ && subtree->tag() != _thead_ &&
                subtree->tag() != _tfoot_ && subtree->tag() != _caption_)
                 return refuse("a subtree a parent's own append refuses");
             const subtree_shape shape = shape_of(subtree);
@@ -2043,7 +2044,7 @@ namespace litehtml
                     release_pieces(child);
             }
             // el_anchor::apply_stylesheet adds :link once per sheet while it has an href.
-            if(typeid(*e) == typeid(el_anchor))
+            if(dynamic_type(e) == typeid(el_anchor))
             {
                 while(tag->set_pseudo_class(_link_, false))
                 {
@@ -2051,7 +2052,7 @@ namespace litehtml
             }
             // An <input>'s parts are made again by its match (edits 126, 127, the review): the old ones go first, and it is
             // matched unchecked, as set_element_attributes matches it.
-            const bool input = typeid(*e) == typeid(el_input);
+            const bool input = dynamic_type(e) == typeid(el_input);
             if(input)
                 drop_input_parts(e);
             if(!rematch(e, !input, tag->attributes()))
@@ -2633,7 +2634,7 @@ namespace litehtml
                     release_pieces(child);
             }
             // Each pass gives an <a> with an href its :link again, as el_anchor::apply_stylesheet does.
-            if(typeid(*e) == typeid(el_anchor))
+            if(dynamic_type(e) == typeid(el_anchor))
             {
                 while(tag->set_pseudo_class(_link_, false))
                 {
@@ -3042,7 +3043,7 @@ namespace litehtml
         {
             auto tag = std::static_pointer_cast<html_tag>(e);
             // Each pass gives an <a> with an href its :link again, as el_anchor::apply_stylesheet does.
-            if(typeid(*e) == typeid(el_anchor))
+            if(dynamic_type(e) == typeid(el_anchor))
             {
                 while(tag->set_pseudo_class(_link_, false))
                 {
@@ -3598,7 +3599,7 @@ namespace litehtml
                             release_pieces(inner);
                     }
                     // el_anchor::apply_stylesheet adds :link once per sheet while it has an href.
-                    if(typeid(*el) == typeid(el_anchor))
+                    if(dynamic_type(el) == typeid(el_anchor))
                     {
                         while(tag->set_pseudo_class(_link_, false))
                         {

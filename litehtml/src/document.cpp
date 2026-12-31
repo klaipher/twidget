@@ -859,7 +859,7 @@ namespace litehtml
 
     static bool shallow_width_owner(const element::ptr& owner)
     {
-        const std::type_info& type = typeid(*owner);
+        const std::type_info& type = dynamic_type(owner);
         if(type != typeid(html_tag) && type != typeid(el_div) && type != typeid(el_para) && type != typeid(el_body))
             return false;
         switch(owner->css().get_display())
@@ -978,7 +978,7 @@ namespace litehtml
         regions.push_back(owner);
         for(const auto& child : owner->children())
         {
-            if(typeid(*child) == typeid(el_text))
+            if(dynamic_type(child) == typeid(el_text))
                 regions.push_back(child);
         }
         return true;
@@ -1591,7 +1591,7 @@ namespace litehtml
                 {
                     for(const auto& el : hole.text_elements)
                     {
-                        if(typeid(*el) == typeid(el_text))
+                        if(dynamic_type(el) == typeid(el_text))
                             m_patch_regions.push_back(el);
                     }
                 } else if(region)
@@ -1642,7 +1642,7 @@ namespace litehtml
             if(background)
             {
                 auto tag = dynamic_cast<html_tag*>(hole.owner.get());
-                if(tag && (typeid(*tag) == typeid(html_tag) || typeid(*tag) == typeid(el_div) || typeid(*tag) == typeid(el_td)) &&
+                if(tag && (dynamic_type(tag) == typeid(html_tag) || dynamic_type(tag) == typeid(el_div) || dynamic_type(tag) == typeid(el_td)) &&
                    tag->background_color_is_local())
                     background_only.insert(hole.owner.get());
             }

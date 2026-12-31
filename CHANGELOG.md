@@ -4,6 +4,9 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- **litehtml compiles without a warning in Xcode** (2026-12-31): an element's type is read through `dynamic_type` (a
+  reference first, then `typeid`), two `strtol` results are converted explicitly, a lambda no longer captures a structured
+  binding under C++17. No behaviour change.
 - **Wrong-thread calls are checked in debug builds** (2026-12-30): `-disable-dynamic-actor-isolation` is gone from
   `Package.swift`. The renderer's headers compile under `-Wextra` and C++17. A theme font pattern that does not compile
   accepts nothing. Unsafe Rust is linted in tests too (36dbd1b).

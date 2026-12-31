@@ -8,6 +8,7 @@
 #include <list>
 #include <memory>
 #include <tuple>
+#include <typeinfo>
 
 namespace litehtml
 {
@@ -265,6 +266,15 @@ namespace litehtml
             return nullptr;
         }
         return m_renders.front().lock();
+    }
+
+    // Telegram (VENDOR.md edit 130): the type an element was made with. Reads through a reference, so typeid's operand is a
+    // plain name.
+    template <class Pointer>
+    const std::type_info& dynamic_type(const Pointer& pointer)
+    {
+        const element& value = *pointer;
+        return typeid(value);
     }
 } // namespace litehtml
 

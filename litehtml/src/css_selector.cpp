@@ -273,7 +273,7 @@ namespace litehtml
 
         const char* ptr = s.c_str();
         char*       end;
-        int         n = strtol(ptr, &end, 10);
+        int         n = static_cast<int>(strtol(ptr, &end, 10));
 
         if(end != ptr + s.size())
         {

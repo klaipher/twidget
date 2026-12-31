@@ -10,7 +10,7 @@ namespace litehtml
         const char* ptr = str.c_str();
         char*       end;
         // AFAICT strtol does exactly what's required by the standard
-        int n = strtol(ptr, &end, 10);
+        int n = static_cast<int>(strtol(ptr, &end, 10));
         if(end == ptr)
         {
             return false;
