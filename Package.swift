@@ -6,8 +6,12 @@ import PackageDescription
 let hardenedCFlags: [String] = ["-ftrivial-auto-var-init=zero", "-fstack-protector-strong", "-ftyped-memory-operations"]
 let hardenedCxxFlags: [String] = hardenedCFlags + ["-ftyped-cxx-new-delete", "-ftyped-cxx-delete"]
 let hardenedCSettings: [CSetting] = [.unsafeFlags(hardenedCFlags)]
+// Xcode defines the macro itself in Debug; undefining it first keeps ours from being a redefinition.
+func libcxxHardening(_ mode: String, _ condition: BuildSettingCondition? = nil) -> CXXSetting {
+    .unsafeFlags(["-U_LIBCPP_HARDENING_MODE", "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_" + mode], condition)
+}
 // TwidgetLitehtml and LiteHTML parse other people's markup: libc++'s extensive checks.
-let hardenedCxxSettings: [CXXSetting] = [.define("_LIBCPP_HARDENING_MODE", to: "_LIBCPP_HARDENING_MODE_EXTENSIVE"), .unsafeFlags(hardenedCxxFlags)]
+let hardenedCxxSettings: [CXXSetting] = [libcxxHardening("EXTENSIVE"), .unsafeFlags(hardenedCxxFlags)]
 
 let widgetSandboxSource = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX"] ?? "../widget-sandbox"
 let widgetSandboxBranch = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX_BRANCH"] ?? "main"
@@ -201,7 +205,7 @@ for target in package.targets where ["TwidgetAssets", "TwidgetLitehtml", "LiteHT
 if optimizesDebug {
     for target in package.targets where target.type == .regular {
         target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(["-O3"])]
-        target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-O3"]), .define("_LIBCPP_HARDENING_MODE", to: ["TwidgetLitehtml", "LiteHTML"].contains(target.name) ? "_LIBCPP_HARDENING_MODE_EXTENSIVE" : "_LIBCPP_HARDENING_MODE_FAST", .when(configuration: .debug))]
+        target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-O3"]), libcxxHardening(["TwidgetLitehtml", "LiteHTML"].contains(target.name) ? "EXTENSIVE" : "FAST", .when(configuration: .debug))]
         target.swiftSettings = (target.swiftSettings ?? []) + [.unsafeFlags(["-O"], .when(configuration: .debug))]
     }
 }
