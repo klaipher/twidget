@@ -15,10 +15,17 @@ let hardenedCxxSettings: [CXXSetting] = [libcxxHardening("EXTENSIVE"), .unsafeFl
 
 let widgetSandboxSource = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX"] ?? "../widget-sandbox"
 let widgetSandboxBranch = ProcessInfo.processInfo.environment["TWIDGET_WIDGET_SANDBOX_BRANCH"] ?? "main"
-let widgetSandbox: Package.Dependency = widgetSandboxSource.contains("://") || widgetSandboxSource.hasPrefix("git@")
-    ? .package(name: "WidgetSandbox", url: widgetSandboxSource, branch: widgetSandboxBranch)
-    : .package(name: "WidgetSandbox", path: widgetSandboxSource)
-let widgetProtocol: Target.Dependency = .product(name: "WidgetSandboxProtocol", package: "WidgetSandbox")
+let widgetSandbox: Package.Dependency
+let widgetSandboxName: String
+if widgetSandboxSource.contains("://") || widgetSandboxSource.hasPrefix("git@") {
+    widgetSandbox = .package(url: widgetSandboxSource, branch: widgetSandboxBranch)
+    let name = (widgetSandboxSource as NSString).lastPathComponent
+    widgetSandboxName = (name.hasSuffix(".git") ? String(name.dropLast(4)) : name).lowercased()
+} else {
+    widgetSandboxName = "WidgetSandbox"
+    widgetSandbox = .package(name: widgetSandboxName, path: widgetSandboxSource)
+}
+let widgetProtocol: Target.Dependency = .product(name: "WidgetSandboxProtocol", package: widgetSandboxName)
 let usesHTML5Parser = ProcessInfo.processInfo.environment["TWIDGET_HTML_PARSER"] != "gumbo"
 let litehtmlDependencies: [Target.Dependency] = usesHTML5Parser ? ["LiteHTMLParser"] : []
 let litehtmlExclude: [String] = usesHTML5Parser ? ["LICENSE", "src/gumbo"] : ["LICENSE", "src/gumbo/LICENSE"]
@@ -122,20 +129,20 @@ let package = Package(
             linkerSettings: [.linkedFramework("JavaScriptCore")]),
         .target(
             name: "Twidget3DSandbox",
-            dependencies: ["Twidget3D", .product(name: "WidgetSandbox", package: "WidgetSandbox"), widgetProtocol],
+            dependencies: ["Twidget3D", .product(name: "WidgetSandbox", package: widgetSandboxName), widgetProtocol],
             path: "apple/Sources/Twidget3DSandbox"),
         .target(
             name: "TwidgetRenderer",
-            dependencies: ["LiteHTML", widgetProtocol, .product(name: "WidgetSandbox", package: "WidgetSandbox")],
+            dependencies: ["LiteHTML", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName)],
             path: "apple/Sources/TwidgetRenderer",
             linkerSettings: [.linkedFramework("CoreVideo")]),
         .testTarget(
             name: "TwidgetRendererTests",
-            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: "WidgetSandbox"), "HTMLScript", "HTMLSandbox", "LiteHTML"],
+            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName), "HTMLScript", "HTMLSandbox", "LiteHTML"],
             path: "apple/Tests/TwidgetRendererTests"),
         .testTarget(
             name: "Twidget3DSandboxTests",
-            dependencies: ["Twidget3DSandbox", "Twidget3D", "TwidgetRenderer", .product(name: "WidgetSandbox", package: "WidgetSandbox"), .product(name: "WidgetSandboxQuickJS", package: "WidgetSandbox"), widgetProtocol],
+            dependencies: ["Twidget3DSandbox", "Twidget3D", "TwidgetRenderer", .product(name: "WidgetSandbox", package: widgetSandboxName), .product(name: "WidgetSandboxQuickJS", package: widgetSandboxName), widgetProtocol],
             path: "apple/Tests/Twidget3DSandboxTests"),
         .testTarget(
             name: "TwidgetIconsTests",
