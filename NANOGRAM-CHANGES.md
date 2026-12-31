@@ -291,3 +291,7 @@ pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin
 - What: `enum string_id : int`. `_id()` returns values past the last enumerator for strings added at run time; without a fixed type, converting those to the enum is undefined behaviour.
 - Where: `litehtml/include/litehtml/string_id.h`.
 - Upstream: no (worth offering to litehtml).
+
+## Remote SwiftPM dependency identity
+
+The Apple manifest uses the supported branch requirement and matches each sandbox product to the repository name in HTTPS and SSH URLs. Local paths retain their explicit alias. Suitable for upstream. During sync check the default checkout, a remote branch and a renamed repository with SwiftPM dump-package.

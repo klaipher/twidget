@@ -4,6 +4,8 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
 
 ## Unreleased
 
+- 2027-01-01 (`2f37fa42b`). SwiftPM remote dependencies use the repository name and branch. Local WidgetSandbox checkouts keep their explicit name.
+
 - 2026-12-31: Debug builds in Xcode no longer print a redefinition of libc++'s hardening mode; the modes stay as they were.
 - **litehtml compiles without a warning in Xcode** (2026-12-31): an element's type is read through `dynamic_type` (a
   reference first, then `typeid`), two `strtol` results are converted explicitly, a lambda no longer captures a structured
