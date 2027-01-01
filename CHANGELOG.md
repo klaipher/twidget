@@ -8,7 +8,7 @@ Branch `nanogram`. Base: Telegram's 4e91abb (telegram-macos 13.3; it contains th
   (`WidgetFrameClock`) no longer use `CVDisplayLink`, which is deprecated, woke at the panel's full rate and could not
   let ProMotion slow down. Both use `FrameTicker` (new target `TwidgetFrameClock`): one `NSScreen` display link per
   screen on the main run loop, and a timer whenever the link does not deliver (no application or screen, the main thread
-  has not made it yet, a sleeping display, no tick for 250 ms). Rate: 60 (30 to 60) when idle, the display's full rate
+  has not made it yet, a sleeping display (one tick a second then), no tick for 250 ms). Rate: 60 (30 to 60) when idle, the display's full rate
   only while the user interacts and for 1 s after, 30 (24 to 30) in Low Power Mode or under serious thermal pressure.
   A hover counts only when the widget listens to the move. On a 120 Hz screen an animation nobody touches now runs at 60.
 - 2027-01-01 (`2f37fa42b`). SwiftPM remote dependencies use the repository name and branch. Local WidgetSandbox checkouts keep their explicit name.

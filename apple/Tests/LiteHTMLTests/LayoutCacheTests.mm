@@ -139,17 +139,18 @@ static bool CacheFastPathEnabled()
     {
         std::string body = "<div data-lh-id='5' style='display:flex;flex-direction:column;min-height:" + std::to_string(180 + frame * 7) + "px;max-width:95%'>";
         int id = 10;
+        auto        next = [&id] { return std::to_string(id++); };
         for(int row = 0; row < 4; row++)
         {
-            body += "<div data-lh-id='" + std::to_string(id++) + "' class='row card' style='min-width:" + std::to_string(40 + frame) + "%;max-width:" + std::to_string(90 - frame) + "%'>";
-            body += "<div data-lh-id='" + std::to_string(id++) + "' style='display:flex;flex:1;min-width:20%;max-width:80%;padding:2%'>";
-            body += "<div data-lh-id='" + std::to_string(id++) + "' style='display:flex;flex-direction:column;min-height:30px;max-height:120px'>";
-            body += "<span data-lh-id='" + std::to_string(id++) + "'>" + (row == frame % 4 ? "Changed label with enough words to wrap onto multiple lines" : "Original label") + "</span>";
-            body += "<span data-lh-id='" + std::to_string(id++) + "' style='align-self:flex-end'>10:42</span></div>";
-            body += "<div data-lh-id='" + std::to_string(id++) + "' style='overflow:hidden;min-width:25%;max-width:60%'>";
-            body += "<i data-lh-id='" + std::to_string(id++) + "' style='float:left;width:12px;height:24px;background:#c00'></i>Float contents";
-            body += "<div data-lh-id='" + std::to_string(id++) + "' style='clear:both'>Below</div></div></div>";
-            body += "<span data-lh-id='" + std::to_string(id++) + "' style='flex:none'>Value</span></div>";
+            body += "<div data-lh-id='" + next() + "' class='row card' style='min-width:" + std::to_string(40 + frame) + "%;max-width:" + std::to_string(90 - frame) + "%'>";
+            body += "<div data-lh-id='" + next() + "' style='display:flex;flex:1;min-width:20%;max-width:80%;padding:2%'>";
+            body += "<div data-lh-id='" + next() + "' style='display:flex;flex-direction:column;min-height:30px;max-height:120px'>";
+            body += "<span data-lh-id='" + next() + "'>" + (row == frame % 4 ? "Changed label with enough words to wrap onto multiple lines" : "Original label") + "</span>";
+            body += "<span data-lh-id='" + next() + "' style='align-self:flex-end'>10:42</span></div>";
+            body += "<div data-lh-id='" + next() + "' style='overflow:hidden;min-width:25%;max-width:60%'>";
+            body += "<i data-lh-id='" + next() + "' style='float:left;width:12px;height:24px;background:#c00'></i>Float contents";
+            body += "<div data-lh-id='" + next() + "' style='clear:both'>Below</div></div></div>";
+            body += "<span data-lh-id='" + next() + "' style='flex:none'>Value</span></div>";
         }
         body += "</div>";
         NSString *html = Page(body);
@@ -176,18 +177,19 @@ static bool CacheFastPathEnabled()
     {
         std::string body = "<div style='display:flex;flex-direction:column'>";
         int id = 10;
+        auto        next = [&id] { return std::to_string(id++); };
         for(int row = 0; row < 6; row++)
         {
-            body += "<div data-lh-id='" + std::to_string(id++) + "' class='row card'>";
+            body += "<div data-lh-id='" + next() + "' class='row card'>";
             for(int column = 0; column < 3; column++)
             {
-                body += "<div data-lh-id='" + std::to_string(id++) + "' style='display:flex;flex:1;align-items:center;gap:3px'>";
-                body += "<svg data-lh-id='" + std::to_string(id++) + "' viewBox='0 0 24 " + std::to_string(24 + (row == frame % 6 ? frame * 3 : 0)) + "' ";
+                body += "<div data-lh-id='" + next() + "' style='display:flex;flex:1;align-items:center;gap:3px'>";
+                body += "<svg data-lh-id='" + next() + "' viewBox='0 0 24 " + std::to_string(24 + (row == frame % 6 ? frame * 3 : 0)) + "' ";
                 if(column == 0)
                     body += "width='" + std::to_string(18 + frame % 4 * 3) + "' height='24' ";
                 body += column == 1 ? "style='width:30%;height:1.5em;flex:none'>" : "style='max-width:40px;max-height:30px;flex:none'>";
-                body += "<circle data-lh-id='" + std::to_string(id++) + "' cx='12' cy='12' r='" + std::to_string(4 + frame % 7) + "' fill='" + (frame % 2 ? "#c00" : "#00c") + "'/></svg>";
-                body += "<span data-lh-id='" + std::to_string(id++) + "'>";
+                body += "<circle data-lh-id='" + next() + "' cx='12' cy='12' r='" + std::to_string(4 + frame % 7) + "' fill='" + (frame % 2 ? "#c00" : "#00c") + "'/></svg>";
+                body += "<span data-lh-id='" + next() + "'>";
                 body += row == frame % 6 ? "Changed label with several wrapping words" : "Card label";
                 body += "</span></div>";
             }
@@ -216,10 +218,11 @@ static bool CacheFastPathEnabled()
     auto body = [](int frame) {
         std::string out = "<table data-lh-id=\"5\" class=\"full\">";
         int         id  = 10;
+        auto        next = [&id] { return std::to_string(id++); };
         for(int r = 0; r < 60; r++)
         {
-            out += "<tr data-lh-id=\"" + std::to_string(id++) + "\"><td data-lh-id=\"" + std::to_string(id++) + "\">Row " + std::to_string(r) +
-                   "</td><td data-lh-id=\"" + std::to_string(id++) + "\" class=\"" + (r == 7 && frame % 2 ? "hot" : "") + "\">" +
+            out += "<tr data-lh-id=\"" + next() + "\"><td data-lh-id=\"" + next() + "\">Row " + std::to_string(r) +
+                   "</td><td data-lh-id=\"" + next() + "\" class=\"" + (r == 7 && frame % 2 ? "hot" : "") + "\">" +
                    (r == 7 ? std::to_string(100 + frame * 7 % 800) + ".25" : std::to_string(r * 3) + ".50") + "</td></tr>";
         }
         return out + "</table>";
@@ -294,19 +297,20 @@ static bool CacheFastPathEnabled()
             auto       body = [&]() {
                 std::string out = std::string("<table data-lh-id=\"5\"") + (full ? " class=\"full\"" : "") + ">";
                 int         id  = 10, t = 0;
+                auto        next = [&id] { return std::to_string(id++); };
                 for(int r = 0; r < 6; r++)
                 {
-                    out += "<tr data-lh-id=\"" + std::to_string(id++) + "\">";
+                    out += "<tr data-lh-id=\"" + next() + "\">";
                     for(int c = 0; c < 4; c++, t++)
                     {
                         std::string cls = cellClass[t];
                         if(r == 2 && c == 0)
                             cls += " two";
-                        out += "<td data-lh-id=\"" + std::to_string(id++) + "\" class=\"" + cls + "\">";
+                        out += "<td data-lh-id=\"" + next() + "\" class=\"" + cls + "\">";
                         if(c == 1)
-                            out += "<span data-lh-id=\"" + std::to_string(id++) + "\" class=\"ib\">" + texts[t] + "</span>";
+                            out += "<span data-lh-id=\"" + next() + "\" class=\"ib\">" + texts[t] + "</span>";
                         else if(c == 2 && r % 2)
-                            out += "<i data-lh-id=\"" + std::to_string(id++) + "\" class=\"fl\"></i>" + texts[t];
+                            out += "<i data-lh-id=\"" + next() + "\" class=\"fl\"></i>" + texts[t];
                         else
                             out += texts[t];
                         out += "</td>";
@@ -315,10 +319,10 @@ static bool CacheFastPathEnabled()
                 }
                 out += "</table>";
                 for(int k = 0; k < 6; k++, t++)
-                    out += "<div data-lh-id=\"" + std::to_string(id++) + "\" class=\"row card\"><span data-lh-id=\"" + std::to_string(id++) + "\">Item " +
-                           std::to_string(k) + "</span><span data-lh-id=\"" + std::to_string(id++) + "\" class=\"" + cellClass[t] + "\">" + texts[t] +
+                    out += "<div data-lh-id=\"" + next() + "\" class=\"row card\"><span data-lh-id=\"" + next() + "\">Item " +
+                           std::to_string(k) + "</span><span data-lh-id=\"" + next() + "\" class=\"" + cellClass[t] + "\">" + texts[t] +
                            "</span></div>";
-                out += "<p data-lh-id=\"" + std::to_string(id++) + "\">tail <span data-lh-id=\"" + std::to_string(id++) + "\" class=\"ib\">" + texts[t] +
+                out += "<p data-lh-id=\"" + next() + "\">tail <span data-lh-id=\"" + next() + "\" class=\"ib\">" + texts[t] +
                        "</span> end</p>";
                 return out;
             };
@@ -364,20 +368,21 @@ static NSData *Raw(LHDocument *document, CGFloat width, size_t *stride)
     auto         body = [&](int frame) {
         std::string out = "<table data-lh-id=\"5\" class=\"full\">";
         int         id  = 10;
+        auto        next = [&id] { return std::to_string(id++); };
         for(int r = 0; r < 30; r++)
         {
-            out += "<tr data-lh-id=\"" + std::to_string(id++) + "\"><td data-lh-id=\"" + std::to_string(id++) + "\">Row " + std::to_string(r) + "</td>";
+            out += "<tr data-lh-id=\"" + next() + "\"><td data-lh-id=\"" + next() + "\">Row " + std::to_string(r) + "</td>";
             const bool edit = frame > 0 && r % 7 == frame % 7;
             char       text[32];
             snprintf(text, sizeof(text), "%d.%02d", edit ? int(random() % 5000) : 500, edit ? int(random() % 100) : 0);
-            out += "<td data-lh-id=\"" + std::to_string(id++) + "\" class=\"" + (edit && random() % 2 ? "hot mid v" : "mid v") + "\">" + text + "</td></tr>";
+            out += "<td data-lh-id=\"" + next() + "\" class=\"" + (edit && random() % 2 ? "hot mid v" : "mid v") + "\">" + text + "</td></tr>";
         }
         out += "</table>";
         for(int k = 0; k < 12; k++)
         {
             const bool edit = frame > 0 && k == frame % 12;
-            out += "<div data-lh-id=\"" + std::to_string(id++) + "\" class=\"row card\"><span data-lh-id=\"" + std::to_string(id++) + "\">Item</span><span data-lh-id=\"" +
-                   std::to_string(id++) + "\">" + (edit ? std::to_string(random() % 100000) : std::string("42")) + "</span></div>";
+            out += "<div data-lh-id=\"" + next() + "\" class=\"row card\"><span data-lh-id=\"" + next() + "\">Item</span><span data-lh-id=\"" +
+                   next() + "\">" + (edit ? std::to_string(random() % 100000) : std::string("42")) + "</span></div>";
         }
         return out;
     };

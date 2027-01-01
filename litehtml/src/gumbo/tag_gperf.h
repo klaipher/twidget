@@ -29,7 +29,7 @@ static unsigned int tag_hash(register const char *str, register size_t len)
       284, 284, 284, 284, 284, 284, 284, 284, 284, 284,
       284, 284, 284, 284, 284, 284, 284, 284, 284
     };
-  register unsigned int hval = len;
+  register unsigned int hval = (unsigned int) len;
 
   switch (hval)
     {

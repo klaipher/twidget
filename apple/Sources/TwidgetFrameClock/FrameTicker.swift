@@ -40,6 +40,9 @@ public final class FrameTicker: Sendable {
         var lastLinkTick: CFTimeInterval = 0
         var watchdogDue: CFTimeInterval = 0
         var lastTick: CFTimeInterval = -.infinity
+        /// The timer ticks once a second while the display sleeps: nobody sees the frames.
+        var asleep = false
+        var sleepCheckDue: CFTimeInterval = -.infinity
     }
 
     private struct Request {
@@ -52,17 +55,19 @@ public final class FrameTicker: Sendable {
     private let links: any FrameLinkSource
     private let constrained: @Sendable () -> Bool
     private let linkTimeout: CFTimeInterval
+    private let isAsleep: @Sendable (CGDirectDisplayID) -> Bool
     private let now: @Sendable () -> CFTimeInterval
 
     public convenience init(display: CGDirectDisplayID?) {
         self.init(display: display, links: ScreenLinkSource())
     }
 
-    init(display: CGDirectDisplayID?, links: any FrameLinkSource, constrained: @escaping @Sendable () -> Bool = { FrameEnergy.shared.constrained }, linkTimeout: CFTimeInterval = 0.25, now: @escaping @Sendable () -> CFTimeInterval = { CACurrentMediaTime() }) {
+    init(display: CGDirectDisplayID?, links: any FrameLinkSource, constrained: @escaping @Sendable () -> Bool = { FrameEnergy.shared.constrained }, linkTimeout: CFTimeInterval = 0.25, isAsleep: @escaping @Sendable (CGDirectDisplayID) -> Bool = { CGDisplayIsOnline($0) != 0 && CGDisplayIsAsleep($0) != 0 }, now: @escaping @Sendable () -> CFTimeInterval = { CACurrentMediaTime() }) {
         self.state = Mutex(State(display: display))
         self.links = links
         self.constrained = constrained
         self.linkTimeout = linkTimeout
+        self.isAsleep = isAsleep
         self.now = now
     }
 
@@ -216,6 +221,7 @@ public final class FrameTicker: Sendable {
             }
             let wasAlive = state.linkAlive
             state.linkAlive = true
+            state.asleep = false
             state.lastLinkTick = now
             state.displayMaximum = displayMaximum
             let changed = applyRate(&state, constrained: constrained)
@@ -245,6 +251,14 @@ public final class FrameTicker: Sendable {
                 }
                 state.linkAlive = false
                 armFallback(&state)
+            }
+            if now >= state.sleepCheckDue {
+                state.sleepCheckDue = now + 0.5
+                let asleep = isAsleep(state.display ?? CGMainDisplayID())
+                if asleep != state.asleep {
+                    state.asleep = asleep
+                    armFallback(&state)
+                }
             }
             let changed = applyRate(&state, constrained: constrained)
             return (due(&state, now: now), changed ? (state.subscription, state.rate) : nil)
@@ -277,7 +291,7 @@ public final class FrameTicker: Sendable {
     }
 
     private func armFallback(_ state: inout State) {
-        let interval = state.rate.interval
+        let interval = state.asleep ? 1 : state.rate.interval
         state.timer?.schedule(deadline: .now() + interval, repeating: interval, leeway: state.interactive ? .nanoseconds(0) : .milliseconds(1))
     }
 

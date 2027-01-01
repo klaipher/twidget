@@ -153,6 +153,22 @@ final class FrameClockTests: XCTestCase {
         XCTAssertFalse(ticker.usesFallbackTimer)
     }
 
+    func testTheTimerSlowsDownWhileTheDisplaySleeps() {
+        let links = FakeLinks()
+        let ticks = Counter()
+        let ticker = FrameTicker(display: nil, links: links, constrained: { false }, isAsleep: { _ in true })
+        ticker.start { ticks.add() }
+        defer { ticker.stop() }
+        pump(5, until: { ticks.value >= 1 })
+        pump(0.5)
+        XCTAssertLessThanOrEqual(ticks.value, 3)
+        let sleeping = ticks.value
+        pump(5, until: { ticks.value > sleeping })
+        XCTAssertGreaterThan(ticks.value, sleeping)
+        links.tick()
+        XCTAssertFalse(ticker.usesFallbackTimer)
+    }
+
     func testStopEndsTicksAtOnce() {
         let links = FakeLinks()
         let ticks = Counter()
