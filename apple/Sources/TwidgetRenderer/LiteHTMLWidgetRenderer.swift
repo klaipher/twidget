@@ -1,7 +1,7 @@
 public import AppKit
 import IOSurface
 import Synchronization
-import CoreVideo
+import TwidgetFrameClock
 import LiteHTML
 public import WidgetSandboxProtocol
 public import struct WidgetSandbox.GestureArbiter
@@ -224,6 +224,8 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     var form = WidgetFormState()
     private var pressId = 0
     private var pointerCaptureId = 0
+    var interactionClock: () -> CFTimeInterval = { CACurrentMediaTime() }
+    private var lastActiveInputAt: CFTimeInterval = -.infinity
     private var lastPointer: CGPoint?
     private var clickCount = 0
     private var gestures = GestureArbiter()
@@ -1353,6 +1355,21 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if frameRequested {
             holdForFrameIfAnswering()
         }
+    }
+
+    /// The frame clock runs at the display's full rate only while this holds.
+    var isInteracting: Bool {
+        return pressId != 0 || pointerCaptureId != 0 || !smoothScrolls.isEmpty || interactionClock() - lastActiveInputAt < FrameTicker.interactiveWindow
+    }
+
+    /// Input the widget acts on. Unlike `noteUserInput`, a hover nothing listens to does not count.
+    private func noteActiveInput() {
+        lastActiveInputAt = interactionClock()
+        updateClockRate()
+    }
+
+    private func updateClockRate() {
+        clock?.setInteractive(isInteracting)
     }
 
     var rendersAtTick: Bool {
@@ -3166,6 +3183,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             }
         }
         clock?.start()
+        updateClockRate()
     }
 
     public private(set) var ticks = 0
@@ -3217,6 +3235,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if frameHoldStart != nil {
             worked = true
         }
+        updateClockRate()
         idleTicks = worked ? 0 : idleTicks + 1
         if !frameRequested && pendingMoves.isEmpty && !needsFrames && smoothScrolls.isEmpty && idleTicks > 8 {
             releaseTickRender()
@@ -3284,6 +3303,9 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
         if !LiteHTMLWidgetRenderer.alwaysSent.contains(type) && !listened.contains(type) {
             return
         }
+        if buttons == 0 && (type == "pointermove" || type == "mousemove") {
+            noteActiveInput()
+        }
         let coalesced = LiteHTMLWidgetRenderer.coalesced.contains(type)
         let key = type + ":1"
         var movement = lastPointer.map { CGPoint(x: point.x - $0.x, y: point.y - $0.y) } ?? .zero
@@ -3320,9 +3342,11 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
             return false
         case .unchanged:
             smoothScrolls.removeAll()
+            noteActiveInput()
             return true
         case let .moved(id):
             smoothScrolls.removeAll()
+            noteActiveInput()
             scrolled(id)
             return true
         }
@@ -3521,6 +3545,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
 
     func handleMouseDown(_ point: CGPoint, event: NSEvent) {
         guard !frozen, !destroyed else { return }
+        noteActiveInput()
         setPointerCapture(0)
         let id = target(at: point)
         pressId = id
@@ -3541,6 +3566,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     func handleMouseDragged(_ point: CGPoint, event: NSEvent) {
+        noteActiveInput()
         _ = gestures.move(at: LiteHTMLWidgetRenderer.gestureTime(), x: Double(point.x), y: Double(point.y))
         dispatch("pointermove", target: pressId != 0 ? pointerTarget(at: point) : 0, point: point, event: event, buttons: 1)
         dispatch("mousemove", target: target(at: point), point: point, event: event, buttons: 1)
@@ -3550,6 +3576,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
     }
 
     func handleMouseUp(_ point: CGPoint, event: NSEvent, suppressClick: Bool = false) {
+        noteActiveInput()
         let id = target(at: point)
         if document?.mouseUp(point) == true {
             setNeedsRender()
@@ -3631,6 +3658,7 @@ public final class LiteHTMLWidgetRenderer: TaskRenderer {
 
     func handleKey(_ type: String, event: WidgetKeyEvent) {
         noteUserInput()
+        noteActiveInput()
         form.lastActivation = CACurrentMediaTime()
         if frozen {
             return
@@ -5768,16 +5796,11 @@ public struct ScriptFramePacer {
     }
 }
 
-/// Started, stopped and ticked on the executor; the display link thread only reads `pacing` and `post`.
-///
-/// CVDisplayLink is deprecated and stays: a CADisplayLink comes only from a view, window or screen on the main thread and
-/// ticks a run loop, while this clock is driven on the caller's executor and knows only a display id.
-@diagnose(DeprecatedDeclaration, as: ignored, reason: "CVDisplayLink ticks a display id on the caller's executor")
+/// Started, stopped and ticked on the executor; the ticking thread only touches `pacing`, `ticker` (Sendable) and `post`.
 final class WidgetFrameClock: @unchecked Sendable {
-    private var link: CVDisplayLink?
+    private let ticker = FrameTicker(display: nil)
     private let tick: () -> Void
     private let post: (@escaping @Sendable () -> Void) -> Void
-    private var running = false
     private struct Pacing {
         var scheduled = false
         var lastFire: CFTimeInterval = 0
@@ -5788,19 +5811,10 @@ final class WidgetFrameClock: @unchecked Sendable {
     init(post: @escaping (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }, tick: @escaping () -> Void) {
         self.tick = tick
         self.post = post
-        unsafe CVDisplayLinkCreateWithActiveCGDisplays(&link)
-        if let link = link {
-            unsafe CVDisplayLinkSetOutputHandler(link) { [weak self] _, _, _, _, _ in
-                self?.fire()
-                return kCVReturnSuccess
-            }
-        }
     }
 
     deinit {
-        if let link = link {
-            CVDisplayLinkStop(link)
-        }
+        ticker.stop()
     }
 
     private func fire() {
@@ -5821,40 +5835,32 @@ final class WidgetFrameClock: @unchecked Sendable {
                 return
             }
             self.pacing.withLock { $0.scheduled = false }
-            if self.running {
+            if self.ticker.isRunning {
                 self.tick()
             }
         }
     }
 
     func setDisplay(_ display: CGDirectDisplayID) {
-        if let link = link {
-            CVDisplayLinkSetCurrentCGDisplay(link, display)
-        }
+        ticker.setDisplay(display)
+    }
+
+    func setInteractive(_ interactive: Bool) {
+        ticker.setInteractive(interactive)
     }
 
     func start() {
-        if running {
-            return
-        }
-        running = true
-        if let link = link {
-            CVDisplayLinkStart(link)
+        ticker.start { [weak self] in
+            self?.fire()
         }
     }
 
     var isRunning: Bool {
-        return running
+        return ticker.isRunning
     }
 
     func stop() {
-        if !running {
-            return
-        }
-        running = false
-        if let link = link {
-            CVDisplayLinkStop(link)
-        }
+        ticker.stop()
     }
 }
 

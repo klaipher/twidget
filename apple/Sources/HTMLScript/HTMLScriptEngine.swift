@@ -34,6 +34,7 @@ final class HTMLScriptEngine: @unchecked Sendable {
         return clock.interval
     }
     private var idleTicks = 0
+    private var interactiveUntil: CFTimeInterval = 0
     private var timers: [TimerKey: Timer] = [:]
     private var wake: Foundation.Timer?
     private var wakeDue: CFTimeInterval = .infinity
@@ -55,6 +56,15 @@ final class HTMLScriptEngine: @unchecked Sendable {
     private(set) var footprintBaseline: UInt64 = 0
     private var baselineFresh = false
 
+    var isClockInteractive: Bool {
+        assert(thread.isCurrent)
+        return clock.isInteractive
+    }
+
+    private func updateClockRate() {
+        clock.setInteractive(CACurrentMediaTime() < interactiveUntil)
+    }
+
     func setDisplay(_ display: CGDirectDisplayID) {
         assert(thread.isCurrent)
         clock.setDisplay(display)
@@ -74,10 +84,12 @@ final class HTMLScriptEngine: @unchecked Sendable {
         assert(thread.isCurrent)
         frameSubscribers[ObjectIdentifier(script)] = HTMLScriptWeak(script)
         idleTicks = 0
+        interactiveUntil = max(interactiveUntil, script.interactiveUntil)
         if !clock.isRunning {
             clock.start()
             rescheduleWake()
         }
+        updateClockRate()
     }
 
     func cancelFrames(for script: HTMLScript) {
@@ -135,6 +147,7 @@ final class HTMLScriptEngine: @unchecked Sendable {
         for script in due {
             script.frameTick()
         }
+        updateClockRate()
         if frameSubscribers.isEmpty {
             idleTicks += 1
             if idleTicks > 2 {

@@ -2,6 +2,7 @@ public import AppKit
 import Foundation
 import HTMLSandbox
 import Synchronization
+import TwidgetFrameClock
 
 public protocol HTMLScriptHost: AnyObject {
     func scriptDidChange(_ script: HTMLScript)
@@ -85,6 +86,8 @@ public final class HTMLScript: @unchecked Sendable {
     private var renderScheduled = false
     private var lastRenderTime: CFTimeInterval = 0
     private var handlingAction = false
+    /// Until when input to this script asks for the display's full rate.
+    private(set) var interactiveUntil: CFTimeInterval = 0
     private var budget = CpuBudget(cpuLimitMs: HTMLScriptEngine.callLimit * 1000, cpuQuotaMs: 200, cpuQuotaWindowMs: 1000, cpuKillAfterMs: 0)
     private let clockOrigin = CACurrentMediaTime()
 
@@ -413,7 +416,12 @@ public final class HTMLScript: @unchecked Sendable {
         }
     }
 
+    private func noteInput() {
+        interactiveUntil = CACurrentMediaTime() + FrameTicker.interactiveWindow
+    }
+
     private func runAction(_ name: String, value: String?) {
+        noteInput()
         if !started {
             start()
         }
@@ -428,6 +436,7 @@ public final class HTMLScript: @unchecked Sendable {
     }
 
     private func runInput(_ type: String, _ a: HTMLScriptValue, _ b: Double) {
+        noteInput()
         if !started {
             start()
         }

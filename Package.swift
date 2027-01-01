@@ -113,8 +113,12 @@ let package = Package(
             name: "HTMLSandbox",
             path: "apple/Sources/HTMLSandbox"),
         .target(
+            name: "TwidgetFrameClock",
+            path: "apple/Sources/TwidgetFrameClock",
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("QuartzCore")]),
+        .target(
             name: "HTMLScript",
-            dependencies: ["HTMLSandbox"],
+            dependencies: ["HTMLSandbox", "TwidgetFrameClock"],
             path: "apple/Sources/HTMLScript",
             linkerSettings: [.linkedFramework("JavaScriptCore"), .linkedFramework("QuartzCore")]),
         .target(
@@ -133,12 +137,11 @@ let package = Package(
             path: "apple/Sources/Twidget3DSandbox"),
         .target(
             name: "TwidgetRenderer",
-            dependencies: ["LiteHTML", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName)],
-            path: "apple/Sources/TwidgetRenderer",
-            linkerSettings: [.linkedFramework("CoreVideo")]),
+            dependencies: ["LiteHTML", "TwidgetFrameClock", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName)],
+            path: "apple/Sources/TwidgetRenderer"),
         .testTarget(
             name: "TwidgetRendererTests",
-            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName), "HTMLScript", "HTMLSandbox", "LiteHTML"],
+            dependencies: ["TwidgetRenderer", widgetProtocol, .product(name: "WidgetSandbox", package: widgetSandboxName), "HTMLScript", "HTMLSandbox", "LiteHTML", "TwidgetFrameClock"],
             path: "apple/Tests/TwidgetRendererTests"),
         .testTarget(
             name: "Twidget3DSandboxTests",
@@ -179,7 +182,7 @@ for target in package.targets where target.name == "TwidgetLitehtml" || target.n
 }
 
 // The Swift targets build as Swift 6 with strict memory safety as an error; the tests stay on Swift 5.
-for target in package.targets where target.type == .regular && ["HTMLSandbox", "HTMLScript", "TwidgetIcons", "Twidget3D", "HTML3D", "Twidget3DSandbox", "TwidgetRenderer"].contains(target.name) {
+for target in package.targets where target.type == .regular && ["HTMLSandbox", "TwidgetFrameClock", "HTMLScript", "TwidgetIcons", "Twidget3D", "HTML3D", "Twidget3DSandbox", "TwidgetRenderer"].contains(target.name) {
     target.swiftSettings = (target.swiftSettings ?? []) + [
         .swiftLanguageMode(.v6),
         .strictMemorySafety(),
@@ -189,7 +192,7 @@ for target in package.targets where target.type == .regular && ["HTMLSandbox", "
 package.swiftLanguageModes = [.v5]
 
 // The language features Swift 7 turns on by default, and the warnings that are errors, tests included.
-for target in package.targets where ["HTMLSandbox", "HTMLScript", "TwidgetIcons", "Twidget3D", "HTML3D", "Twidget3DSandbox", "TwidgetRenderer"].contains(target.name) || target.type == .test {
+for target in package.targets where ["HTMLSandbox", "TwidgetFrameClock", "HTMLScript", "TwidgetIcons", "Twidget3D", "HTML3D", "Twidget3DSandbox", "TwidgetRenderer"].contains(target.name) || target.type == .test {
     var settings = target.swiftSettings ?? []
     settings += [
         "ExistentialAny", "InternalImportsByDefault", "MemberImportVisibility", "NonisolatedNonsendingByDefault",
