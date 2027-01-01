@@ -13,6 +13,7 @@ A Swift package for macOS on twidget's litehtml fork, and the renderer behind th
 | `HTML3D` | `<script src="app:three">` for `HTMLScript`, on `Twidget3D`, on JavaScriptCore |
 | `Twidget3DSandbox` | widget-sandbox's experimental 3D channel (`Widget3DBackend`) on `Twidget3D` |
 | `HTMLSandbox` | The CPU quota policy and the large-stack script thread |
+| `TwidgetFrameClock` | The frame clock of `HTMLScript` and of the renderer: a screen's display link, with a timer when there is none |
 
 macOS 10.13+, Swift 5.5+, C++17.
 
@@ -187,7 +188,7 @@ script?.performAction("tap", value: nil)
 
 On JavaScriptCore, the memory guard measures the process footprint around a call. That makes it a heuristic, not an isolation boundary.
 
-The frame clock is a `CVDisplayLink` bound to the display the host reports through `HTMLScript.setDisplay`, so animations run at the display's refresh rate, including 120 Hz ProMotion. `HTMLScript.errorMarkup` controls how a script error is shown.
+The frame clock follows the display the host reports through `HTMLScript.setDisplay`. It runs at 60 Hz, at the display's full rate (120 Hz on ProMotion) while the user interacts, and at 30 Hz in Low Power Mode or when the machine is hot. `HTMLScript.errorMarkup` controls how a script error is shown.
 
 ## Bring your own engine
 

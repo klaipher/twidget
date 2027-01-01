@@ -5,6 +5,19 @@ html5ever branch with js-sandbox-rust merged; it contains the Android line 4769d
 7249ce7), plus the core renderer fixes of Telegram's `bot-profile` line up to 21f54c1 (Telegram-Android 13.4.4's
 pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin, merged 2026-12-26). Ours: branch `nanogram`, used by Nanogram for iOS, macOS and Android. History: [CHANGELOG.md](CHANGELOG.md).
 
+### Frame clocks on NSScreen display links (macOS)
+- What: one `FrameTicker` for the script and the renderer clocks in place of their `CVDisplayLink`s: a shared
+  `NSScreen.displayLink` per screen on the main run loop, with a `DispatchSource` timer whenever the link does not
+  deliver. 60 Hz idle, the display's rate while the user interacts, 30 Hz in Low Power Mode or when hot.
+- Where: `apple/Sources/TwidgetFrameClock/` (target in `Package.swift`), `HTMLScript/HTMLScriptClock.swift`,
+  `HTMLScriptEngine.swift` and `HTMLScript.swift` (`interactiveUntil`), `TwidgetRenderer/LiteHTMLWidgetRenderer.swift`
+  (`WidgetFrameClock`, `isInteracting`, `noteActiveInput` in the input handlers). Tests: `FrameClockTests`.
+- Why: `CVDisplayLink` is deprecated, wakes at the panel's full rate and keeps ProMotion there. The timer is there
+  because a render server or a test may have no application or screen, and a clock that says it runs but never ticks
+  freezes a widget whose draws wait for the tick (`rendersAtTick`).
+- Upstream: no. A merge that brings upstream changes to `WidgetFrameClock` or the script clock keeps ours; new input
+  handlers in the renderer call `noteActiveInput()`, never for a hover nothing listens to (`noteUserInput()` is not it).
+
 ### Swift 7 upcoming features
 - What: six upcoming features on every Swift target and test, the clean diagnostic groups as errors (`Package.swift`);
   explicit `any` and `public import` in the sources.
@@ -285,7 +298,7 @@ pin; see below) and `android/rust` up to fc24c4eb (Telegram-Android 13.4.6's pin
 ### Frame clock follows the host's display (macOS)
 - What: `LiteHTMLWidgetRenderer.setHostDisplay(_:)`. The frame clock (CVDisplayLink) follows the window's screen, or, when the window has none (a render server parks it off-screen), the display the host reports. Before, an off-screen window left the clock on the main display, so on a mixed-refresh setup the renderer ticked at the wrong rate.
 - Where: `apple/Sources/TwidgetRenderer/LiteHTMLWidgetRenderer.swift` (`resolveDisplay`, `setHostDisplay`, `screenChanged`). Tests: `HostDisplayTests`. `setHostDisplay` hops to the executor like the other public setters (`preparesOffscreen`, `keepsTilesWhileHidden`), so a detached executor does not race `screenChanged`/`startClock`. `screenChanged` now also runs `reportSize`, `placeSurfaces` and `setNeedsRender` in a render server (it used to return early without a screen); harmless, `reportSize` is deduplicated by key.
-- Upstream: no (our addition; small hunks in a Telegram file, kept minimal). The CVDisplayLink itself is unchanged.
+- Upstream: no (our addition; small hunks in a Telegram file, kept minimal). The clock itself is described under "Frame clocks on NSScreen display links".
 
 ### `string_id` has a fixed underlying type
 - What: `enum string_id : int`. `_id()` returns values past the last enumerator for strings added at run time; without a fixed type, converting those to the enum is undefined behaviour.
